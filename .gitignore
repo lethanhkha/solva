@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.vite/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Local & debug logs
+*.local
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Database backups & dumps (keep migrations)
+*.sql
+*.dump
+*.tar.gz
+!supabase/migrations/*.sql
+
+# Testing & Playwright artifacts
+playwright-report/
+test-results/
+.playwright-mcp/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
