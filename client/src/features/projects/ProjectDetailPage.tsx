@@ -5,6 +5,8 @@ import {
   AlertCircle,
   Archive,
   ArchiveRestore,
+  ChevronDown,
+  ChevronRight,
   FolderOpen,
   Pencil,
   Plus,
@@ -40,7 +42,7 @@ export function ProjectDetailPage() {
     isLoading: tasksLoading,
     isError,
     refetch,
-  } = useTasks('project', projectId);
+  } = useTasks('project', projectId, true);
 
   const { updateProject } = useProjectMutations();
   const { createSection, deleteSection } = useSectionMutations(projectId ?? '');
@@ -51,27 +53,43 @@ export function ProjectDetailPage() {
   const [addingSection, setAddingSection] = useState(false);
   const [newSectionName, setNewSectionName] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
+  const [completedOpenOverride, setCompletedOpenOverride] = useState<boolean | null>(null);
 
   const filteredTasks = useMemo(() => {
     if (priorityFilter === 'all') return tasks;
     return tasks.filter((t) => t.priority === priorityFilter);
   }, [tasks, priorityFilter]);
 
-  const unsectionedTasks = useMemo(
-    () => filteredTasks.filter((t) => !t.sectionId),
+  const pendingTasks = useMemo(
+    () => filteredTasks.filter((t) => !t.isCompleted),
     [filteredTasks],
+  );
+
+  const completedTasks = useMemo(
+    () => filteredTasks.filter((t) => t.isCompleted),
+    [filteredTasks],
+  );
+
+  const showCompleted =
+    completedOpenOverride !== null
+      ? completedOpenOverride
+      : pendingTasks.length === 0 && completedTasks.length > 0;
+
+  const unsectionedTasks = useMemo(
+    () => pendingTasks.filter((t) => !t.sectionId),
+    [pendingTasks],
   );
 
   const tasksBySection = useMemo(() => {
     const map = new Map<string, TaskDto[]>();
     for (const s of sections) map.set(s.id, []);
-    for (const t of filteredTasks) {
+    for (const t of pendingTasks) {
       if (t.sectionId && map.has(t.sectionId)) {
         map.get(t.sectionId)!.push(t);
       }
     }
     return map;
-  }, [sections, filteredTasks]);
+  }, [sections, pendingTasks]);
 
   const handleToggleArchive = async () => {
     if (!project) return;
@@ -96,8 +114,8 @@ export function ProjectDetailPage() {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
-    const activeTask = filteredTasks.find((t) => t.id === active.id);
-    const overTask = filteredTasks.find((t) => t.id === over.id);
+    const activeTask = pendingTasks.find((t) => t.id === active.id);
+    const overTask = pendingTasks.find((t) => t.id === over.id);
     if (!activeTask || !overTask) return;
 
     const targetList = overTask.sectionId
@@ -433,6 +451,42 @@ export function ProjectDetailPage() {
             </Button>
           )}
         </div>
+
+        {/* Completed tasks inside project */}
+        {completedTasks.length > 0 && (
+          <section className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+            <button
+              type="button"
+              onClick={() => setCompletedOpenOverride(!showCompleted)}
+              className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {showCompleted ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
+              <span>
+                Đã hoàn thành (<span className="font-mono-tabular">{completedTasks.length}</span>)
+              </span>
+            </button>
+
+            {showCompleted && (
+              <div className="space-y-1.5">
+                {completedTasks.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    onToggle={(t) =>
+                      toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
+                    }
+                    onSelect={setSelectedTask}
+                    onDelete={(t) => deleteTask.mutate(t.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       <ProjectModal

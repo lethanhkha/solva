@@ -5,14 +5,15 @@ import { apiRequest } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
 import { queryKeys } from '../../lib/queryKeys.js';
 
-export function useTasks(view: TaskViewType, projectId?: string) {
+export function useTasks(view: TaskViewType, projectId?: string, includeCompleted = false) {
   const today = getTodayIsoDate();
   return useQuery({
-    queryKey: queryKeys.tasks(view, projectId),
+    queryKey: queryKeys.tasks(view, projectId, includeCompleted),
     enabled: view !== 'project' || Boolean(projectId),
     queryFn: async () => {
       const params = new URLSearchParams({ view, today });
       if (projectId) params.set('projectId', projectId);
+      if (includeCompleted) params.set('includeCompleted', 'true');
       const res = await apiRequest<{ tasks: TaskDto[] }>(`/tasks?${params.toString()}`);
       return res.tasks;
     },
@@ -99,7 +100,13 @@ export function useTaskMutations() {
           wasCompleted = found.isCompleted;
         }
         const viewKey = key[1];
-        if (viewKey === 'completed') {
+        const includesCompleted = key[3] === true;
+        if (viewKey === 'project' && includesCompleted) {
+          queryClient.setQueryData<TaskDto[]>(
+            key,
+            list.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
+          );
+        } else if (viewKey === 'completed') {
           queryClient.setQueryData<TaskDto[]>(
             key,
             isCompleted ? list : list.filter((t) => t.id !== id),
