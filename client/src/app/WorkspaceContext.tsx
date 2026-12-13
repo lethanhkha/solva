@@ -1,0 +1,96 @@
+import type { TaskDto } from '@solva/shared';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Toast, type ToastData } from '../components/ui/Toast.js';
+
+export interface QuickAddDefaults {
+  projectId?: string | null;
+  sectionId?: string | null;
+  dueDate?: string | null;
+}
+
+interface WorkspaceContextValue {
+  quickAddOpen: boolean;
+  quickAddDefaults: QuickAddDefaults;
+  openQuickAdd: (defaults?: QuickAddDefaults) => void;
+  closeQuickAdd: () => void;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
+  selectedTask: TaskDto | null;
+  setSelectedTask: (task: TaskDto | null) => void;
+  showToast: (toast: Omit<ToastData, 'id'>) => void;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddDefaults, setQuickAddDefaults] = useState<QuickAddDefaults>({});
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
+
+  const openQuickAdd = useCallback((defaults: QuickAddDefaults = {}) => {
+    setQuickAddDefaults(defaults);
+    setQuickAddOpen(true);
+  }, []);
+
+  const closeQuickAdd = useCallback(() => {
+    setQuickAddOpen(false);
+  }, []);
+
+  const showToast = useCallback((data: Omit<ToastData, 'id'>) => {
+    setToast({ ...data, id: String(Date.now()) });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        openQuickAdd({});
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openQuickAdd]);
+
+  return (
+    <WorkspaceContext.Provider
+      value={{
+        quickAddOpen,
+        quickAddDefaults,
+        openQuickAdd,
+        closeQuickAdd,
+        commandPaletteOpen,
+        setCommandPaletteOpen,
+        selectedTask,
+        setSelectedTask,
+        showToast,
+      }}
+    >
+      {children}
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
+    </WorkspaceContext.Provider>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useWorkspace() {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error('useWorkspace must be used inside WorkspaceProvider');
+  return ctx;
+}

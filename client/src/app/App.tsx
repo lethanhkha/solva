@@ -3,8 +3,9 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { LoginPage } from '../features/auth/LoginPage.js';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute.js';
 import { RegisterPage } from '../features/auth/RegisterPage.js';
-import { formatTodayHeading } from '../lib/dateUtils.js';
-import { AppShell } from './AppShell.js';
+import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
+import { SmartViewPage } from '../features/tasks/SmartViewPage.js';
+import { WorkspaceProvider } from './WorkspaceContext.js';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,61 +16,58 @@ const queryClient = new QueryClient({
   },
 });
 
-function PlaceholderView({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <AppShell pageTitle={title}>
-      <div className="space-y-2">
-        <h1 className="text-[24px] font-bold tracking-tight text-[var(--text-primary)]">
-          {title}
-        </h1>
-        <p className="text-[14px] text-[var(--text-muted)]">{subtitle}</p>
-      </div>
-    </AppShell>
-  );
-}
-
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route
-            path="/today"
-            element={
-              <ProtectedRoute>
-                <PlaceholderView title="Hôm nay" subtitle={formatTodayHeading()} />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/inbox"
-            element={
-              <ProtectedRoute>
-                <PlaceholderView title="Inbox" subtitle="Nơi ghi nhanh mọi đầu việc mới" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/upcoming"
-            element={
-              <ProtectedRoute>
-                <PlaceholderView title="Sắp tới" subtitle="Công việc theo hạn chót" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/completed"
-            element={
-              <ProtectedRoute>
-                <PlaceholderView title="Đã hoàn thành" subtitle="Lịch sử công việc đã xong" />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="*" element={<Navigate to="/today" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <WorkspaceProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/today"
+              element={
+                <ProtectedRoute>
+                  <SmartViewPage view="today" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/inbox"
+              element={
+                <ProtectedRoute>
+                  <SmartViewPage view="inbox" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/upcoming"
+              element={
+                <ProtectedRoute>
+                  <SmartViewPage view="upcoming" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/completed"
+              element={
+                <ProtectedRoute>
+                  <SmartViewPage view="completed" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/projects/:projectId"
+              element={
+                <ProtectedRoute>
+                  <ProjectDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/today" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </WorkspaceProvider>
     </QueryClientProvider>
   );
 }

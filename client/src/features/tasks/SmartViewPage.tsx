@@ -1,0 +1,325 @@
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import type { TaskDto, TaskPriority, TaskViewType } from '@solva/shared';
+import { AlertCircle, CalendarCheck, CalendarClock, CheckCircle2, Inbox, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AppShell } from '../../app/AppShell.js';
+import { useWorkspace } from '../../app/WorkspaceContext.js';
+import { Button } from '../../components/ui/Button.js';
+import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
+import { formatTodayHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
+import { useProjects } from '../projects/useProjects.js';
+import { TaskItem } from './TaskItem.js';
+import { useTaskMutations, useTasks } from './useTasks.js';
+
+interface SmartViewPageProps {
+  view: Exclude<TaskViewType, 'project'>;
+}
+
+const VIEW_META: Record<
+  Exclude<TaskViewType, 'project'>,
+  { title: string; emptyTitle: string; emptyDesc: string }
+> = {
+  today: {
+    title: 'Hôm nay',
+    emptyTitle: 'Hôm nay bạn đã rảnh tay!',
+    emptyDesc: 'Chưa có công việc nào đến hạn hôm nay. Thêm việc mới để bắt đầu ngày hiệu quả.',
+  },
+  inbox: {
+    title: 'Inbox',
+    emptyTitle: 'Inbox trống gọn',
+    emptyDesc: 'Ghi nhanh mọi ý tưởng và đầu việc mới vào đây trước khi phân loại theo dự án.',
+  },
+  upcoming: {
+    title: 'Sắp tới',
+    emptyTitle: 'Chưa có việc nào được lên lịch sắp tới',
+    emptyDesc: 'Đặt hạn chót cho công việc để theo dõi lịch trình các ngày tới tại đây.',
+  },
+  completed: {
+    title: 'Đã hoàn thành',
+    emptyTitle: 'Chưa có công việc nào hoàn thành',
+    emptyDesc: 'Các công việc bạn đánh dấu xong sẽ được lưu lại tại đây để dễ dàng tra cứu.',
+  },
+};
+
+export function SmartViewPage({ view }: SmartViewPageProps) {
+  const { openQuickAdd, setSelectedTask, showToast } = useWorkspace();
+  const { data: tasks = [], isLoading, isError, refetch } = useTasks(view);
+  const { data: projects = [] } = useProjects(true);
+  const { toggleTask, deleteTask, rescheduleOverdue, reorderTask } = useTaskMutations();
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
+
+  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const today = getTodayIsoDate();
+
+  const filteredTasks = useMemo(() => {
+    if (priorityFilter === 'all') return tasks;
+    return tasks.filter((t) => t.priority === priorityFilter);
+  }, [tasks, priorityFilter]);
+
+  const overdueTasks = useMemo(
+    () => (view === 'today' ? filteredTasks.filter((t) => t.dueDate && t.dueDate < today) : []),
+    [view, filteredTasks, today],
+  );
+
+  const todayTasks = useMemo(
+    () => (view === 'today' ? filteredTasks.filter((t) => t.dueDate === today) : filteredTasks),
+    [view, filteredTasks, today],
+  );
+
+  const upcomingGroups = useMemo(() => {
+    if (view !== 'upcoming') return [];
+    const groups = new Map<string, TaskDto[]>();
+    for (const t of filteredTasks) {
+      const key = t.dueDate ?? 'Chưa có ngày';
+      const arr = groups.get(key) ?? [];
+      arr.push(t);
+      groups.set(key, arr);
+    }
+    return Array.from(groups.entries());
+  }, [view, filteredTasks]);
+
+  const handleToggle = (task: TaskDto) => {
+    toggleTask.mutate({ id: task.id, isCompleted: !task.isCompleted, title: task.title });
+  };
+
+  const handleDelete = (task: TaskDto) => {
+    deleteTask.mutate(task.id, {
+      onSuccess: () => showToast({ message: `Đã xóa "${task.title}"` }),
+    });
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id || view !== 'inbox') return;
+
+    const oldIdx = todayTasks.findIndex((t) => t.id === active.id);
+    const newIdx = todayTasks.findIndex((t) => t.id === over.id);
+    if (oldIdx < 0 || newIdx < 0) return;
+
+    const movingUp = newIdx < oldIdx;
+    const prev = movingUp ? todayTasks[newIdx - 1] : todayTasks[newIdx];
+    const next = movingUp ? todayTasks[newIdx] : todayTasks[newIdx + 1];
+
+    let newPosition: number;
+    if (!prev && next) newPosition = next.position - 1000;
+    else if (prev && !next) newPosition = prev.position + 1000;
+    else if (prev && next) newPosition = (prev.position + next.position) / 2;
+    else newPosition = 1000;
+
+    reorderTask.mutate({ taskId: String(active.id), position: newPosition });
+  };
+
+  const meta = VIEW_META[view];
+  const EmptyIcon =
+    view === 'inbox'
+      ? Inbox
+      : view === 'upcoming'
+        ? CalendarClock
+        : view === 'completed'
+          ? CheckCircle2
+          : CalendarCheck;
+
+  return (
+    <AppShell pageTitle={meta.title}>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-[24px] font-bold tracking-tight text-[var(--text-primary)]">
+              {meta.title}
+            </h1>
+            {view === 'today' && (
+              <p className="mt-0.5 text-[13px] capitalize text-[var(--text-muted)]">
+                {formatTodayHeading()}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {view !== 'completed' && (
+              <select
+                aria-label="Lọc theo mức độ ưu tiên"
+                value={priorityFilter}
+                onChange={(e) =>
+                  setPriorityFilter(
+                    e.target.value === 'all' ? 'all' : (Number(e.target.value) as TaskPriority),
+                  )
+                }
+                className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
+              >
+                <option value="all">Ưu tiên: Tất cả</option>
+                <option value={1}>P1 — Cao</option>
+                <option value={2}>P2 — Trung bình</option>
+                <option value={3}>P3 — Thấp</option>
+                <option value={4}>P4 — Không ưu tiên</option>
+              </select>
+            )}
+
+            {view !== 'completed' && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  openQuickAdd(view === 'today' ? { dueDate: getTodayIsoDate() } : {})
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm việc
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {isLoading && <TaskListSkeleton rows={4} />}
+
+        {isError && (
+          <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              Không thể tải danh sách công việc. Vui lòng kiểm tra kết nối.
+            </span>
+            <Button type="button" size="sm" variant="secondary" onClick={() => refetch()}>
+              Thử lại
+            </Button>
+          </div>
+        )}
+
+        {!isLoading && !isError && filteredTasks.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-12 text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sidebar)] text-[var(--text-muted)]">
+              <EmptyIcon className="h-5 w-5 stroke-[1.5]" />
+            </div>
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              {meta.emptyTitle}
+            </h2>
+            <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">{meta.emptyDesc}</p>
+            {view !== 'completed' && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="mt-4"
+                onClick={() =>
+                  openQuickAdd(view === 'today' ? { dueDate: getTodayIsoDate() } : {})
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm việc đầu tiên
+              </Button>
+            )}
+          </div>
+        )}
+
+        {!isLoading && !isError && view === 'today' && overdueTasks.length > 0 && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-[var(--status-danger)]">
+                Quá hạn (<span className="font-mono-tabular">{overdueTasks.length}</span>)
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => rescheduleOverdue.mutate()}
+                disabled={rescheduleOverdue.isPending}
+              >
+                {rescheduleOverdue.isPending ? 'Đang dời...' : 'Dời tất cả sang hôm nay'}
+              </Button>
+            </div>
+            <div className="space-y-1.5">
+              {overdueTasks.map((task) => (
+                <TaskItem
+                  key={task.id}
+                  task={task}
+                  project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                  onToggle={handleToggle}
+                  onSelect={setSelectedTask}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {!isLoading && !isError && view === 'today' && todayTasks.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">
+              Hôm nay (<span className="font-mono-tabular">{todayTasks.length}</span>)
+            </h2>
+            <div className="space-y-1.5">
+              {todayTasks.map((task) => (
+                <TaskItem
+                  key={task.id}
+                  task={task}
+                  project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                  onToggle={handleToggle}
+                  onSelect={setSelectedTask}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {!isLoading && !isError && view === 'inbox' && todayTasks.length > 0 && (
+          <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={todayTasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+              <div className="space-y-1.5">
+                {todayTasks.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    onToggle={handleToggle}
+                    onSelect={setSelectedTask}
+                    onDelete={handleDelete}
+                    sortable
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
+
+        {!isLoading && !isError && view === 'upcoming' && upcomingGroups.length > 0 && (
+          <div className="space-y-5">
+            {upcomingGroups.map(([dateKey, groupTasks]) => (
+              <section key={dateKey} className="space-y-2">
+                <h2 className="font-mono-tabular text-[13px] font-semibold text-[var(--text-secondary)]">
+                  {dateKey.split('-').reverse().join('/')} ({groupTasks.length})
+                </h2>
+                <div className="space-y-1.5">
+                  {groupTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                      onToggle={handleToggle}
+                      onSelect={setSelectedTask}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {!isLoading && !isError && view === 'completed' && todayTasks.length > 0 && (
+          <div className="space-y-1.5">
+            {todayTasks.map((task) => (
+              <TaskItem
+                key={task.id}
+                task={task}
+                project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                onToggle={handleToggle}
+                onSelect={setSelectedTask}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

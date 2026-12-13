@@ -1,7 +1,10 @@
 import {
+  Archive,
   CalendarDays,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Inbox,
   LogOut,
   Menu,
@@ -13,7 +16,13 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
 import { useAuth } from '../features/auth/useAuth.js';
+import { ProjectModal } from '../features/projects/ProjectModal.js';
+import { useProjects } from '../features/projects/useProjects.js';
+import { CommandPalette } from '../features/search/CommandPalette.js';
+import { QuickAddModal } from '../features/tasks/QuickAddModal.js';
+import { TaskDetailModal } from '../features/tasks/TaskDetailModal.js';
 import { cn } from '../lib/cn.js';
+import { useWorkspace } from './WorkspaceContext.js';
 
 interface AppShellProps {
   children: ReactNode;
@@ -29,8 +38,16 @@ const navItems = [
 
 export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const { user, logoutMutation } = useAuth();
+  const { openQuickAdd, setCommandPaletteOpen } = useWorkspace();
+  const { data: allProjects = [] } = useProjects(true);
   const navigate = useNavigate();
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const activeProjects = allProjects.filter((p) => !p.isArchived);
+  const archivedProjects = allProjects.filter((p) => p.isArchived);
 
   const handleLogout = async () => {
     await logoutMutation.mutateAsync();
@@ -39,7 +56,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-3.5">
-      <div className="space-y-4">
+      <div className="space-y-4 overflow-y-auto pr-0.5">
         <div className="flex items-center justify-between px-1.5">
           <div className="flex items-center gap-2">
             <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-primary)] text-white">
@@ -60,7 +77,15 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         </div>
 
         <div className="space-y-2">
-          <Button variant="primary" className="w-full justify-between" type="button">
+          <Button
+            variant="primary"
+            className="w-full justify-between"
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openQuickAdd({});
+            }}
+          >
             <span className="flex items-center gap-1.5">
               <Plus className="h-4 w-4" />
               Thêm việc
@@ -69,6 +94,10 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           </Button>
           <button
             type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setCommandPaletteOpen(true);
+            }}
             className="flex h-8 w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-muted)] hover:border-[var(--border-strong)] cursor-pointer"
           >
             <span className="flex items-center gap-2">
@@ -108,10 +137,85 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Dự án
             </span>
+            <button
+              type="button"
+              onClick={() => setProjectModalOpen(true)}
+              aria-label="Tạo dự án mới"
+              title="Tạo dự án mới"
+              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <p className="px-2.5 text-[12px] text-[var(--text-muted)]">
-            Chưa có dự án nào
-          </p>
+
+          {activeProjects.length === 0 ? (
+            <p className="px-2.5 text-[12px] text-[var(--text-muted)]">Chưa có dự án nào</p>
+          ) : (
+            <div className="space-y-0.5">
+              {activeProjects.map((p) => (
+                <NavLink
+                  key={p.id}
+                  to={`/projects/${p.id}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                    )
+                  }
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: p.color }}
+                    />
+                    <span className="truncate">{p.name}</span>
+                  </span>
+                  <span className="font-mono-tabular shrink-0 text-[11px] text-[var(--text-muted)]">
+                    {p.completedTasks}/{p.totalTasks}
+                  </span>
+                </NavLink>
+              ))}
+            </div>
+          )}
+
+          {archivedProjects.length > 0 && (
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className="flex w-full items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {showArchived ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )}
+                <Archive className="h-3 w-3" />
+                <span>Đã lưu trữ ({archivedProjects.length})</span>
+              </button>
+              {showArchived && (
+                <div className="mt-1 space-y-0.5 pl-2">
+                  {archivedProjects.map((p) => (
+                    <NavLink
+                      key={p.id}
+                      to={`/projects/${p.id}`}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center gap-2 rounded-md px-2.5 py-1 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <span className="truncate">{p.name}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -139,12 +243,10 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Desktop Sidebar */}
       <aside className="hidden w-[260px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] lg:block">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
@@ -158,7 +260,6 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         </div>
       )}
 
-      {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 lg:hidden">
           <button
@@ -169,14 +270,42 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-[14px] font-semibold text-[var(--text-primary)]">{pageTitle}</span>
-          <div className="w-8" />
+          <span className="truncate text-[14px] font-semibold text-[var(--text-primary)]">
+            {pageTitle}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label="Tìm kiếm"
+              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openQuickAdd({})}
+              aria-label="Thêm việc nhanh"
+              className="rounded-md p-1.5 text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-[760px] flex-1 px-4 py-6 lg:px-6 lg:py-8">
           {children}
         </main>
       </div>
+
+      <ProjectModal
+        open={projectModalOpen}
+        onClose={() => setProjectModalOpen(false)}
+        onCreated={(p) => navigate(`/projects/${p.id}`)}
+      />
+      <QuickAddModal />
+      <TaskDetailModal />
+      <CommandPalette />
     </div>
   );
 }

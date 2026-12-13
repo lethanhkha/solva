@@ -1,0 +1,451 @@
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import type { ProjectDto, TaskDto, TaskPriority } from '@solva/shared';
+import {
+  AlertCircle,
+  Archive,
+  ArchiveRestore,
+  FolderOpen,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { AppShell } from '../../app/AppShell.js';
+import { useWorkspace } from '../../app/WorkspaceContext.js';
+import { Button } from '../../components/ui/Button.js';
+import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
+import { TaskItem } from '../tasks/TaskItem.js';
+import { useTaskMutations, useTasks } from '../tasks/useTasks.js';
+import { DeleteProjectModal } from './DeleteProjectModal.js';
+import { ProjectIconView } from './ProjectIconView.js';
+import { ProjectModal } from './ProjectModal.js';
+import { useProjectMutations, useProjects, useSectionMutations, useSections } from './useProjects.js';
+
+export function ProjectDetailPage() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const navigate = useNavigate();
+  const { openQuickAdd, setSelectedTask, showToast } = useWorkspace();
+
+  const { data: projects = [], isLoading: projectsLoading } = useProjects(true);
+  const project = useMemo(
+    () => projects.find((p) => p.id === projectId) ?? null,
+    [projects, projectId],
+  );
+
+  const { data: sections = [] } = useSections(projectId);
+  const {
+    data: tasks = [],
+    isLoading: tasksLoading,
+    isError,
+    refetch,
+  } = useTasks('project', projectId);
+
+  const { updateProject } = useProjectMutations();
+  const { createSection, deleteSection } = useSectionMutations(projectId ?? '');
+  const { toggleTask, deleteTask, reorderTask } = useTaskMutations();
+
+  const [editingProject, setEditingProject] = useState<ProjectDto | null>(null);
+  const [deletingProject, setDeletingProject] = useState<ProjectDto | null>(null);
+  const [addingSection, setAddingSection] = useState(false);
+  const [newSectionName, setNewSectionName] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
+
+  const filteredTasks = useMemo(() => {
+    if (priorityFilter === 'all') return tasks;
+    return tasks.filter((t) => t.priority === priorityFilter);
+  }, [tasks, priorityFilter]);
+
+  const unsectionedTasks = useMemo(
+    () => filteredTasks.filter((t) => !t.sectionId),
+    [filteredTasks],
+  );
+
+  const tasksBySection = useMemo(() => {
+    const map = new Map<string, TaskDto[]>();
+    for (const s of sections) map.set(s.id, []);
+    for (const t of filteredTasks) {
+      if (t.sectionId && map.has(t.sectionId)) {
+        map.get(t.sectionId)!.push(t);
+      }
+    }
+    return map;
+  }, [sections, filteredTasks]);
+
+  const handleToggleArchive = async () => {
+    if (!project) return;
+    await updateProject.mutateAsync({ id: project.id, isArchived: !project.isArchived });
+    showToast({
+      message: project.isArchived
+        ? `Đã khôi phục dự án "${project.name}"`
+        : `Đã lưu trữ dự án "${project.name}"`,
+    });
+  };
+
+  const handleCreateSection = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newSectionName.trim();
+    if (!trimmed) return;
+    await createSection.mutateAsync(trimmed);
+    setNewSectionName('');
+    setAddingSection(false);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const activeTask = filteredTasks.find((t) => t.id === active.id);
+    const overTask = filteredTasks.find((t) => t.id === over.id);
+    if (!activeTask || !overTask) return;
+
+    const targetList = overTask.sectionId
+      ? (tasksBySection.get(overTask.sectionId) ?? [])
+      : unsectionedTasks;
+
+    const oldIdx = targetList.findIndex((t) => t.id === active.id);
+    const newIdx = targetList.findIndex((t) => t.id === over.id);
+    if (newIdx < 0) return;
+
+    const movingUp = oldIdx >= 0 && newIdx < oldIdx;
+    const prev = movingUp ? targetList[newIdx - 1] : targetList[newIdx];
+    const next = movingUp ? targetList[newIdx] : targetList[newIdx + 1];
+
+    let newPosition: number;
+    if (!prev && next) newPosition = next.position - 1000;
+    else if (prev && !next) newPosition = prev.position + 1000;
+    else if (prev && next) newPosition = (prev.position + next.position) / 2;
+    else newPosition = 1000;
+
+    reorderTask.mutate({
+      taskId: activeTask.id,
+      position: newPosition,
+      sectionId: overTask.sectionId,
+    });
+  };
+
+  if (projectsLoading || tasksLoading) {
+    return (
+      <AppShell pageTitle="Dự án">
+        <TaskListSkeleton rows={5} />
+      </AppShell>
+    );
+  }
+
+  if (!project) {
+    return (
+      <AppShell pageTitle="Không tìm thấy dự án">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
+          <p className="text-[15px] font-semibold text-[var(--text-primary)]">
+            Dự án không tồn tại hoặc đã bị xóa
+          </p>
+          <Button variant="secondary" className="mt-4" onClick={() => navigate('/today')}>
+            Quay về Hôm nay
+          </Button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  const percent =
+    project.totalTasks > 0
+      ? Math.round((project.completedTasks / project.totalTasks) * 100)
+      : 0;
+
+  return (
+    <AppShell pageTitle={project.name}>
+      <div className="space-y-6">
+        {/* Project Header & Progress */}
+        <div className="space-y-3 border-b border-[var(--border-subtle)] pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+              >
+                <ProjectIconView icon={project.icon} color={project.color} className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-[22px] font-bold tracking-tight text-[var(--text-primary)]">
+                    {project.name}
+                  </h1>
+                  {project.isArchived && (
+                    <span className="rounded bg-[var(--bg-sidebar)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                      Đã lưu trữ
+                    </span>
+                  )}
+                </div>
+                <p className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
+                  {project.completedTasks}/{project.totalTasks} việc hoàn thành · {percent}%
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select
+                aria-label="Lọc theo mức độ ưu tiên"
+                value={priorityFilter}
+                onChange={(e) =>
+                  setPriorityFilter(
+                    e.target.value === 'all' ? 'all' : (Number(e.target.value) as TaskPriority),
+                  )
+                }
+                className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-secondary)]"
+              >
+                <option value="all">Ưu tiên: Tất cả</option>
+                <option value={1}>P1 — Cao</option>
+                <option value={2}>P2 — Trung bình</option>
+                <option value={3}>P3 — Thấp</option>
+                <option value={4}>P4 — Không ưu tiên</option>
+              </select>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                title="Sửa dự án"
+                onClick={() => setEditingProject(project)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                title={project.isArchived ? 'Khôi phục dự án' : 'Lưu trữ dự án'}
+                onClick={handleToggleArchive}
+              >
+                {project.isArchived ? (
+                  <ArchiveRestore className="h-3.5 w-3.5" />
+                ) : (
+                  <Archive className="h-3.5 w-3.5" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                title="Xóa dự án"
+                className="text-[var(--status-danger)] hover:bg-red-50 hover:text-[var(--status-danger)]"
+                onClick={() => setDeletingProject(project)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => openQuickAdd({ projectId: project.id })}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm việc
+              </Button>
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${percent}%`, backgroundColor: project.color }}
+            />
+          </div>
+        </div>
+
+        {isError && (
+          <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4" />
+              Không thể tải công việc của dự án.
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => refetch()}>
+              Thử lại
+            </Button>
+          </div>
+        )}
+
+        {!isError && filteredTasks.length === 0 && sections.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-12 text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sidebar)] text-[var(--text-muted)]">
+              <FolderOpen className="h-5 w-5 stroke-[1.5]" />
+            </div>
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Dự án chưa có công việc nào
+            </h2>
+            <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">
+              Thêm công việc đầu tiên hoặc chia nhỏ dự án thành các phân mục (Sections).
+            </p>
+            <div className="mt-4 flex gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => openQuickAdd({ projectId: project.id })}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm việc
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAddingSection(true)}
+              >
+                + Thêm phân mục
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          {/* Unsectioned tasks */}
+          {unsectionedTasks.length > 0 && (
+            <SortableContext
+              items={unsectionedTasks.map((t) => t.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <div className="space-y-1.5">
+                {unsectionedTasks.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    onToggle={(t) =>
+                      toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
+                    }
+                    onSelect={setSelectedTask}
+                    onDelete={(t) => deleteTask.mutate(t.id)}
+                    sortable
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          )}
+
+          {/* Sections */}
+          {sections.map((section) => {
+            const secTasks = tasksBySection.get(section.id) ?? [];
+            return (
+              <section key={section.id} className="space-y-2">
+                <div className="group flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      {section.name}
+                    </h2>
+                    <span className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
+                      {secTasks.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openQuickAdd({ projectId: project.id, sectionId: section.id })}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Thêm việc
+                    </Button>
+                    <button
+                      type="button"
+                      title="Xóa phân mục"
+                      aria-label={`Xóa phân mục ${section.name}`}
+                      onClick={() => deleteSection.mutate(section.id)}
+                      className="rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-50 hover:text-[var(--status-danger)] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {secTasks.length > 0 ? (
+                  <SortableContext
+                    items={secTasks.map((t) => t.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="space-y-1.5">
+                      {secTasks.map((task) => (
+                        <TaskItem
+                          key={task.id}
+                          task={task}
+                          onToggle={(t) =>
+                            toggleTask.mutate({
+                              id: t.id,
+                              isCompleted: !t.isCompleted,
+                              title: t.title,
+                            })
+                          }
+                          onSelect={setSelectedTask}
+                          onDelete={(t) => deleteTask.mutate(t.id)}
+                          sortable
+                        />
+                      ))}
+                    </div>
+                  </SortableContext>
+                ) : (
+                  <p className="py-2 text-[12px] text-[var(--text-muted)]">
+                    Chưa có công việc trong phân mục này.
+                  </p>
+                )}
+              </section>
+            );
+          })}
+        </DndContext>
+
+        {/* Add Section inline */}
+        <div className="pt-2">
+          {addingSection ? (
+            <form onSubmit={handleCreateSection} className="flex items-center gap-2">
+              <input
+                type="text"
+                autoFocus
+                placeholder="Tên phân mục (ví dụ: Đang làm, Kiểm thử)..."
+                value={newSectionName}
+                onChange={(e) => setNewSectionName(e.target.value)}
+                className="h-8 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+              <Button type="submit" size="sm" variant="primary" disabled={createSection.isPending}>
+                Lưu
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setAddingSection(false);
+                  setNewSectionName('');
+                }}
+              >
+                Hủy
+              </Button>
+            </form>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setAddingSection(true)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Thêm phân mục
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <ProjectModal
+        open={Boolean(editingProject)}
+        onClose={() => setEditingProject(null)}
+        editingProject={editingProject}
+      />
+
+      <DeleteProjectModal
+        project={deletingProject}
+        onClose={() => setDeletingProject(null)}
+        onDeleted={() => {
+          showToast({ message: 'Đã xóa dự án' });
+          navigate('/today', { replace: true });
+        }}
+      />
+    </AppShell>
+  );
+}

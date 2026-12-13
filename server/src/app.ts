@@ -7,6 +7,9 @@ import type { SolvaDb } from './db/index.js';
 import { AppHttpError, jsonError, securityHeaders } from './middleware/security.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
+import { createProjectRoutes } from './routes/projects.js';
+import { createSearchRoutes } from './routes/search.js';
+import { createTaskRoutes } from './routes/tasks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +29,9 @@ export function createApp(db: SolvaDb) {
   const api = new Hono();
   api.route('/', createHealthRoutes(db));
   api.route('/', createAuthRoutes(db));
+  api.route('/', createProjectRoutes(db));
+  api.route('/', createTaskRoutes(db));
+  api.route('/', createSearchRoutes(db));
 
   app.route('/api/v1', api);
 
