@@ -1,15 +1,15 @@
 import {
-  PRIORITY_LABELS,
   type AiChatMessage,
   type AiParseResponseDto,
   type AiProposedTaskDto,
   type AiStatusDto,
+  type ProjectDto,
   type TaskDto,
   type TaskPriority,
 } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, Send, Sparkles, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
@@ -20,6 +20,13 @@ import { useProjects } from '../projects/useProjects.js';
 interface EditableProposedTask extends AiProposedTaskDto {
   selected: boolean;
 }
+
+const COMPACT_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  1: 'P1 Cao',
+  2: 'P2 TB',
+  3: 'P3 Thấp',
+  4: 'P4 Thường',
+};
 
 const SAMPLE_PROMPTS = [
   'Mai nộp báo cáo ưu tiên cao, thứ 6 mua cà phê hạt',
@@ -78,14 +85,19 @@ export function AiAssistantDrawer() {
 
   const batchCreateMutation = useMutation({
     mutationFn: (tasks: AiProposedTaskDto[]) =>
-      apiRequest<{ tasks: TaskDto[] }>('/tasks/batch', {
+      apiRequest<{ tasks: TaskDto[]; createdProjects?: ProjectDto[] }>('/tasks/batch', {
         method: 'POST',
         body: JSON.stringify({ tasks }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
-      showToast({ message: `Đã thêm ${res.tasks.length} công việc từ ghi chú AI` });
+      const newProjCount = res.createdProjects?.length ?? 0;
+      const msg =
+        newProjCount > 0
+          ? `Đã tạo ${newProjCount} dự án mới và thêm ${res.tasks.length} công việc`
+          : `Đã thêm ${res.tasks.length} công việc từ ghi chú AI`;
+      showToast({ message: msg });
       setProposedTasks([]);
       setHistory([]);
       setAiDrawerOpen(false);
@@ -94,6 +106,21 @@ export function AiAssistantDrawer() {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể lưu công việc.');
     },
   });
+
+  const selectedTasks = useMemo(
+    () => proposedTasks.filter((t) => t.selected && t.title.trim().length > 0),
+    [proposedTasks],
+  );
+
+  const newProjectNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const t of selectedTasks) {
+      if (!t.projectId && t.suggestedProjectName) {
+        names.add(t.suggestedProjectName);
+      }
+    }
+    return Array.from(names);
+  }, [selectedTasks]);
 
   if (!aiDrawerOpen) return null;
 
@@ -108,8 +135,6 @@ export function AiAssistantDrawer() {
       history,
     });
   };
-
-  const selectedTasks = proposedTasks.filter((t) => t.selected && t.title.trim().length > 0);
 
   const handleSaveSelected = () => {
     if (selectedTasks.length === 0 || batchCreateMutation.isPending) return;
@@ -126,12 +151,15 @@ export function AiAssistantDrawer() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/25" onClick={() => setAiDrawerOpen(false)}>
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/25"
+      onClick={() => setAiDrawerOpen(false)}
+    >
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="Trợ lý ghi chú AI"
-        className="flex h-full w-full max-w-[460px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_4px_20px_rgba(24,24,27,0.12)]"
+        className="flex h-full w-full max-w-[480px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_4px_20px_rgba(24,24,27,0.12)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -143,7 +171,7 @@ export function AiAssistantDrawer() {
             <div>
               <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Ghi chú AI</h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Nhập tự nhiên, tự động tách việc & gán dự án
+                Nhập tự nhiên, tự động tách việc & phân loại dự án
               </p>
             </div>
           </div>
@@ -162,15 +190,17 @@ export function AiAssistantDrawer() {
           {statusQuery.data && !statusQuery.data.enabled && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
               Máy chủ chưa cấu hình <code className="font-mono-tabular">AI_API_KEY</code>. Vui lòng
-              thêm khóa API miễn phí (Cerebras / Gemini / Groq) vào tệp <code className="font-mono-tabular">.env</code>.
+              thêm khóa API miễn phí (Cerebras / Gemini / Groq) vào tệp{' '}
+              <code className="font-mono-tabular">.env</code>.
             </div>
           )}
 
           {history.length === 0 && proposedTasks.length === 0 && (
             <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <p className="text-[13px] text-[var(--text-secondary)]">
-                Gõ mọi thứ bạn đang nghĩ — một câu ngắn hay cả danh sách lộn xộn. Solva AI sẽ tự
-                tách việc, nhận diện dự án và tính ngày đến hạn cho bạn xem trước.
+                Gõ mọi thứ bạn đang nghĩ — một câu ngắn hay cả danh sách nhiều dự án. Solva AI sẽ
+                tự tách việc, nhận diện dự án (hoặc gợi ý tạo dự án mới), hạn chót và trạng thái
+                đã xong/đang làm.
               </p>
               <div className="space-y-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -190,7 +220,6 @@ export function AiAssistantDrawer() {
             </div>
           )}
 
-          {/* Chat history */}
           {history.length > 0 && (
             <div className="space-y-2.5">
               {history.map((msg, idx) => (
@@ -222,7 +251,6 @@ export function AiAssistantDrawer() {
             </div>
           )}
 
-          {/* Proposed Tasks Preview */}
           {proposedTasks.length > 0 && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -241,91 +269,142 @@ export function AiAssistantDrawer() {
                 </button>
               </div>
 
+              {newProjectNames.length > 0 && (
+                <div className="rounded-lg border border-blue-200 bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent-primary)]">
+                  Sẽ tự động tạo {newProjectNames.length} dự án mới:{' '}
+                  <strong>{newProjectNames.join(', ')}</strong>
+                </div>
+              )}
+
               <div className="space-y-2">
-                {proposedTasks.map((task, idx) => (
-                  <div
-                    key={idx}
-                    className={cn(
-                      'rounded-lg border bg-[var(--bg-surface)] p-3 transition-opacity',
-                      task.selected
-                        ? 'border-[var(--border-subtle)]'
-                        : 'border-[var(--border-subtle)] opacity-55',
-                    )}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <button
-                        type="button"
-                        aria-label={task.selected ? 'Bỏ chọn công việc' : 'Chọn công việc'}
-                        onClick={() => updateProposed(idx, { selected: !task.selected })}
-                        className={cn(
-                          'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer',
-                          task.selected
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
-                            : 'border-[var(--border-strong)] bg-white',
-                        )}
-                      >
-                        {task.selected && <Check className="h-3 w-3 stroke-[2.5]" />}
-                      </button>
+                {proposedTasks.map((task, idx) => {
+                  const selectValue = task.projectId
+                    ? task.projectId
+                    : task.suggestedProjectName
+                      ? `__new__:${task.suggestedProjectName}`
+                      : '';
 
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <input
-                          type="text"
-                          value={task.title}
-                          onChange={(e) => updateProposed(idx, { title: e.target.value })}
-                          className="w-full rounded border border-transparent px-1.5 py-0.5 text-[13px] font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                        />
+                  return (
+                    <div
+                      key={idx}
+                      className={cn(
+                        'rounded-lg border bg-[var(--bg-surface)] p-3 transition-opacity',
+                        task.selected
+                          ? 'border-[var(--border-subtle)]'
+                          : 'border-[var(--border-subtle)] opacity-55',
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          aria-label={task.selected ? 'Bỏ chọn công việc' : 'Chọn công việc'}
+                          onClick={() => updateProposed(idx, { selected: !task.selected })}
+                          className={cn(
+                            'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer',
+                            task.selected
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
+                              : 'border-[var(--border-strong)] bg-white',
+                          )}
+                        >
+                          {task.selected && <Check className="h-3 w-3 stroke-[2.5]" />}
+                        </button>
 
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <select
-                            aria-label="Dự án"
-                            value={task.projectId ?? ''}
-                            onChange={(e) =>
-                              updateProposed(idx, {
-                                projectId: e.target.value || null,
-                                sectionId: null,
-                              })
-                            }
-                            className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
-                          >
-                            <option value="">Inbox</option>
-                            {projects.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={task.title}
+                              onChange={(e) => updateProposed(idx, { title: e.target.value })}
+                              className={cn(
+                                'min-w-0 flex-1 rounded border border-transparent px-1.5 py-0.5 text-[13px] font-medium focus:border-[var(--accent-primary)] focus:outline-none',
+                                task.isCompleted
+                                  ? 'text-[var(--text-muted)] line-through'
+                                  : 'text-[var(--text-primary)]',
+                              )}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateProposed(idx, { isCompleted: !task.isCompleted })
+                              }
+                              className={cn(
+                                'shrink-0 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer',
+                                task.isCompleted
+                                  ? 'bg-emerald-50 text-[var(--status-success)] border border-emerald-200'
+                                  : 'bg-[var(--bg-sidebar)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                              )}
+                            >
+                              {task.isCompleted ? 'Đã xong' : 'Chưa xong'}
+                            </button>
+                          </div>
 
-                          <input
-                            aria-label="Hạn chót"
-                            type="date"
-                            value={task.dueDate ?? ''}
-                            onChange={(e) =>
-                              updateProposed(idx, { dueDate: e.target.value || null })
-                            }
-                            className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
-                          />
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <select
+                              aria-label="Dự án"
+                              value={selectValue}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val.startsWith('__new__:')) {
+                                  updateProposed(idx, {
+                                    projectId: null,
+                                    suggestedProjectName: val.slice(8),
+                                    sectionId: null,
+                                  });
+                                } else {
+                                  updateProposed(idx, {
+                                    projectId: val || null,
+                                    suggestedProjectName: null,
+                                    sectionId: null,
+                                  });
+                                }
+                              }}
+                              className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
+                            >
+                              {task.suggestedProjectName && (
+                                <option value={`__new__:${task.suggestedProjectName}`}>
+                                  + Tạo mới: {task.suggestedProjectName}
+                                </option>
+                              )}
+                              <option value="">Inbox</option>
+                              {projects.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
 
-                          <select
-                            aria-label="Mức ưu tiên"
-                            value={task.priority}
-                            onChange={(e) =>
-                              updateProposed(idx, {
-                                priority: Number(e.target.value) as TaskPriority,
-                              })
-                            }
-                            className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
-                          >
-                            {([1, 2, 3, 4] as const).map((p) => (
-                              <option key={p} value={p}>
-                                {PRIORITY_LABELS[p]}
-                              </option>
-                            ))}
-                          </select>
+                            <input
+                              aria-label="Hạn chót"
+                              type="date"
+                              value={task.dueDate ?? ''}
+                              onChange={(e) =>
+                                updateProposed(idx, { dueDate: e.target.value || null })
+                              }
+                              className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
+                            />
+
+                            <select
+                              aria-label="Mức ưu tiên"
+                              value={task.priority}
+                              onChange={(e) =>
+                                updateProposed(idx, {
+                                  priority: Number(e.target.value) as TaskPriority,
+                                })
+                              }
+                              className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-[11px] text-[var(--text-secondary)]"
+                            >
+                              {([1, 2, 3, 4] as const).map((p) => (
+                                <option key={p} value={p}>
+                                  {COMPACT_PRIORITY_LABELS[p]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <Button
@@ -352,7 +431,7 @@ export function AiAssistantDrawer() {
             <textarea
               rows={2}
               autoFocus
-              placeholder="Nhập ghi chú (VD: Mai họp nhóm lúc 9h, ưu tiên P1)..."
+              placeholder="Nhập ghi chú (VD: Dự án ATTT - Chép tờ A4, hạn 15/12)..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {

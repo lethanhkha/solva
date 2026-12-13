@@ -104,14 +104,21 @@ export const aiProposedTaskSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().max(2000).default(''),
   projectId: z.string().uuid().nullable().default(null),
+  suggestedProjectName: z.string().trim().max(80).nullable().default(null),
   sectionId: z.string().uuid().nullable().default(null),
   dueDate: dateStringSchema.nullable().default(null),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
+  isCompleted: z.boolean().default(false),
+});
+
+export const batchTaskItemSchema = createTaskSchema.extend({
+  suggestedProjectName: z.string().trim().max(80).nullable().optional(),
+  isCompleted: z.boolean().default(false),
 });
 
 export const batchCreateTasksSchema = z.object({
   tasks: z
-    .array(createTaskSchema)
+    .array(batchTaskItemSchema)
     .min(1, 'Cần ít nhất 1 công việc')
     .max(20, 'Tối đa 20 công việc mỗi lượt'),
 });

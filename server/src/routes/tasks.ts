@@ -1,8 +1,10 @@
 import {
+  PROJECT_COLORS,
   batchCreateTasksSchema,
   createTaskSchema,
   reorderTaskSchema,
   updateTaskSchema,
+  type ProjectDto,
   type TaskDto,
   type TaskPriority,
   type TaskViewType,
@@ -209,28 +211,94 @@ export function createTaskRoutes(db: SolvaDb) {
       }
     }
 
+    // Auto-create any suggested projects that do not exist yet for this user
+    const existingProjects = await db
+      .select()
+      .from(projects)
+      .where(eq(projects.userId, user.id));
+    const projectMapByName = new Map(
+      existingProjects.map((p) => [p.name.trim().toLowerCase(), p.id]),
+    );
+    const [maxProjPosRow] = await db
+      .select({ max: sql<number>`coalesce(max(${projects.position}), 0)` })
+      .from(projects)
+      .where(eq(projects.userId, user.id));
+    let nextProjPos = Number(maxProjPosRow?.max ?? 0);
+    let colorIdx = existingProjects.length;
+    const createdProjects: ProjectDto[] = [];
+
+    const resolvedItems = [];
+    for (const item of parsed.data.tasks) {
+      let resolvedProjectId = item.projectId ?? null;
+      const suggested = item.suggestedProjectName?.trim() ?? '';
+
+      if (!resolvedProjectId && suggested) {
+        const key = suggested.toLowerCase();
+        const foundId = projectMapByName.get(key);
+        if (foundId) {
+          resolvedProjectId = foundId;
+        } else {
+          nextProjPos += 1000;
+          const color = PROJECT_COLORS[colorIdx % PROJECT_COLORS.length]?.value ?? '#2563EB';
+          colorIdx += 1;
+          const [createdProj] = await db
+            .insert(projects)
+            .values({
+              userId: user.id,
+              name: suggested.slice(0, 80),
+              color,
+              icon: 'folder',
+              position: nextProjPos,
+            })
+            .returning();
+          if (createdProj) {
+            resolvedProjectId = createdProj.id;
+            projectMapByName.set(key, createdProj.id);
+            createdProjects.push({
+              id: createdProj.id,
+              name: createdProj.name,
+              color: createdProj.color,
+              icon: createdProj.icon,
+              isArchived: createdProj.isArchived,
+              position: createdProj.position,
+              totalTasks: 0,
+              completedTasks: 0,
+              createdAt: createdProj.createdAt.toISOString(),
+              updatedAt: createdProj.updatedAt.toISOString(),
+            });
+          }
+        }
+      }
+
+      resolvedItems.push({ ...item, resolvedProjectId });
+    }
+
     const [maxPos] = await db
       .select({ max: sql<number>`coalesce(max(${tasks.position}), 0)` })
       .from(tasks)
       .where(eq(tasks.userId, user.id));
 
     let currentPos = Number(maxPos?.max ?? 0);
-    const valuesToInsert = parsed.data.tasks.map((item) => {
+    const now = new Date();
+    const valuesToInsert = resolvedItems.map((item) => {
       currentPos += 1000;
+      const done = Boolean(item.isCompleted);
       return {
         userId: user.id,
         title: item.title,
         description: item.description,
-        projectId: item.projectId ?? null,
-        sectionId: item.projectId ? (item.sectionId ?? null) : null,
+        projectId: item.resolvedProjectId,
+        sectionId: item.resolvedProjectId ? (item.sectionId ?? null) : null,
         dueDate: item.dueDate ?? null,
         priority: item.priority,
+        isCompleted: done,
+        completedAt: done ? now : null,
         position: currentPos,
       };
     });
 
     const createdRows = await db.insert(tasks).values(valuesToInsert).returning();
-    return c.json({ tasks: createdRows.map(toTaskDto) }, 201);
+    return c.json({ tasks: createdRows.map(toTaskDto), createdProjects }, 201);
   });
 
   app.post('/tasks/reschedule-overdue', async (c) => {

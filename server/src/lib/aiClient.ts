@@ -85,15 +85,20 @@ Quy tắc bắt buộc:
   "tasks": [
     {
       "title": "Tên công việc ngắn gọn, rõ ràng (1-200 ký tự)",
-      "description": "Ghi chú chi tiết nếu có, nếu không để chuỗi rỗng",
-      "projectId": "UUID dự án khớp nhất hoặc null để vào Inbox",
+      "description": "Ghi chú chi tiết hoặc trạng thái phụ (ví dụ: Đang tiến hành), nếu không có để chuỗi rỗng",
+      "projectId": "UUID dự án khớp nhất trong danh sách trên, hoặc null nếu không khớp / cần tạo dự án mới",
+      "suggestedProjectName": "Nếu người dùng nhóm việc theo tên dự án/chủ đề (ví dụ: 'dự án attt:', 'toeic', 'oruva:') mà CHƯA có trong danh sách Dự án hiện có, ghi tên dự án gọn đẹp (ví dụ: 'ATTT', 'TOEIC', 'Oruva'). Nếu đã khớp projectId hoặc là việc lẻ vào Inbox, đặt null.",
       "sectionId": "UUID phân mục khớp nhất (phải thuộc projectId) hoặc null",
       "dueDate": "YYYY-MM-DD tính từ hôm nay (${today}) hoặc null nếu không nhắc đến thời gian",
-      "priority": 1 | 2 | 3 | 4 (1=Cao/Gấp, 2=Trung bình, 3=Thấp, 4=Bình thường/Mặc định)
+      "priority": 1 | 2 | 3 | 4 (1=Cao/Gấp, 2=Trung bình, 3=Thấp, 4=Bình thường/Mặc định),
+      "isCompleted": true | false
     }
   ]
 }
-3. Tuyệt đối KHÔNG bịa UUID dự án hoặc phân mục không nằm trong danh sách trên. Nếu không chắc, đặt là null.`;
+3. Nhận diện trạng thái theo ngữ nghĩa (không cần đúng từng chữ):
+   - Các cách nói mang nghĩa đã hoàn tất ('đã xong', 'xong rồi', 'hoàn thành', 'done', 'đã nộp', 'đã gửi'...) -> "isCompleted": true.
+   - Các cách nói mang nghĩa chưa xong hoặc đang dở dang ('đang làm', 'đang tiến hành', 'đang thực hiện', 'làm dở', 'cần làm'...) hoặc không ghi trạng thái -> "isCompleted": false. Nếu là trạng thái đang làm/đang tiến hành: nếu dự án có Section khớp nghĩa thì gán sectionId, ngược lại ghi ngắn gọn vào description (ví dụ: "Đang làm").
+4. Tuyệt đối KHÔNG bịa UUID dự án hoặc phân mục không nằm trong danh sách trên. Nếu chưa có dự án trong danh sách, đặt projectId = null và điền suggestedProjectName.`;
 }
 
 function extractJsonObject(raw: string): Record<string, unknown> {
@@ -124,6 +129,7 @@ function sanitizeTasks(
   if (!Array.isArray(rawTasks)) return [];
 
   const validProjectIds = new Set(projects.map((p) => p.id));
+  const projectNameToId = new Map(projects.map((p) => [p.name.trim().toLowerCase(), p.id]));
   const sectionMap = new Map(sections.map((s) => [s.id, s.projectId]));
 
   const result: AiProposedTaskDto[] = [];
@@ -138,7 +144,20 @@ function sanitizeTasks(
       typeof obj.description === 'string' ? obj.description.trim().slice(0, 2000) : '';
 
     const candidateProj = typeof obj.projectId === 'string' ? obj.projectId.trim() : '';
-    const projectId = validProjectIds.has(candidateProj) ? candidateProj : null;
+    let projectId: string | null = validProjectIds.has(candidateProj) ? candidateProj : null;
+
+    const rawSuggested =
+      typeof obj.suggestedProjectName === 'string' ? obj.suggestedProjectName.trim().slice(0, 80) : '';
+    let suggestedProjectName: string | null = null;
+
+    if (!projectId && rawSuggested) {
+      const matchedId = projectNameToId.get(rawSuggested.toLowerCase());
+      if (matchedId) {
+        projectId = matchedId;
+      } else {
+        suggestedProjectName = rawSuggested;
+      }
+    }
 
     const candidateSec = typeof obj.sectionId === 'string' ? obj.sectionId.trim() : '';
     const secOwnerProj = sectionMap.get(candidateSec);
@@ -151,13 +170,17 @@ function sanitizeTasks(
     const priority: TaskPriority =
       rawPrio === 1 || rawPrio === 2 || rawPrio === 3 || rawPrio === 4 ? rawPrio : 4;
 
+    const isCompleted = obj.isCompleted === true;
+
     result.push({
       title,
       description,
       projectId,
+      suggestedProjectName,
       sectionId,
       dueDate,
       priority,
+      isCompleted,
     });
   }
 

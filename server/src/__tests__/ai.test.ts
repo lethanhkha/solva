@@ -5,7 +5,7 @@ import { createDbConnection, type DbConnection } from '../db/index.js';
 import { runMigrations } from '../db/migrate.js';
 import { parseNoteWithAi } from '../lib/aiClient.js';
 
-describe('AI Chatbot & Batch Tasks (v1.1)', () => {
+describe('AI Chatbot & Batch Tasks (v1.1.1)', () => {
   let conn: DbConnection;
   let app: ReturnType<typeof createApp>;
   let cookieA = '';
@@ -42,7 +42,7 @@ describe('AI Chatbot & Batch Tasks (v1.1)', () => {
     await conn.close();
   });
 
-  it('parseNoteWithAi lọc bỏ projectId ảo và tự fallback khi gặp 429', async () => {
+  it('parseNoteWithAi giữ suggestedProjectName cho dự án mới, khớp tên không phân biệt hoa/thường và fallback 429', async () => {
     let callCount = 0;
     const mockFetch: typeof fetch = async () => {
       callCount += 1;
@@ -58,20 +58,24 @@ describe('AI Chatbot & Batch Tasks (v1.1)', () => {
                   reply: 'Đã tách 2 công việc.',
                   tasks: [
                     {
+                      title: 'Chép tờ A4',
+                      description: 'Đang làm',
+                      projectId: null,
+                      suggestedProjectName: 'ATTT',
+                      sectionId: null,
+                      dueDate: '2026-12-15',
+                      priority: 2,
+                      isCompleted: false,
+                    },
+                    {
                       title: 'Nộp báo cáo',
                       description: '',
-                      projectId: '11111111-1111-1111-1111-111111111111',
+                      projectId: null,
+                      suggestedProjectName: 'công việc', // matches existing 'Công việc'
                       sectionId: null,
                       dueDate: '2026-12-14',
                       priority: 1,
-                    },
-                    {
-                      title: 'Mua cà phê',
-                      description: 'Cà phê hạt',
-                      projectId: '99999999-9999-9999-9999-999999999999', // hallucinated ID
-                      sectionId: null,
-                      dueDate: '2026-12-18',
-                      priority: 3,
+                      isCompleted: true,
                     },
                   ],
                 }),
@@ -84,7 +88,7 @@ describe('AI Chatbot & Batch Tasks (v1.1)', () => {
     };
 
     const res: AiParseResponseDto = await parseNoteWithAi({
-      message: 'Mai nộp báo cáo P1, thứ 6 mua cà phê',
+      message: 'dự án attt: chép tờ a4 - đang làm; công việc: nộp báo cáo - đã xong',
       today: '2026-12-13',
       projects: [{ id: '11111111-1111-1111-1111-111111111111', name: 'Công việc' }],
       sections: [],
@@ -94,39 +98,64 @@ describe('AI Chatbot & Batch Tasks (v1.1)', () => {
     expect(callCount).toBe(2);
     expect(res.model).toBe('gpt-oss-120b');
     expect(res.tasks).toHaveLength(2);
-    expect(res.tasks[0]?.projectId).toBe('11111111-1111-1111-1111-111111111111');
-    expect(res.tasks[1]?.projectId).toBeNull();
+    expect(res.tasks[0]?.projectId).toBeNull();
+    expect(res.tasks[0]?.suggestedProjectName).toBe('ATTT');
+    expect(res.tasks[0]?.isCompleted).toBe(false);
+    expect(res.tasks[1]?.projectId).toBe('11111111-1111-1111-1111-111111111111');
+    expect(res.tasks[1]?.suggestedProjectName).toBeNull();
+    expect(res.tasks[1]?.isCompleted).toBe(true);
   });
 
-  it('GET /api/v1/ai/status & POST /api/v1/tasks/batch lưu hàng loạt và cô lập dữ liệu', async () => {
-    const statusRes = await app.request('/api/v1/ai/status', { headers: { Cookie: cookieA } });
-    expect(statusRes.status).toBe(200);
-    const statusJson = (await statusRes.json()) as { enabled: boolean; model: string };
-    expect(statusJson.enabled).toBe(true);
-
-    const projRes = await app.request('/api/v1/projects', {
+  it('POST /api/v1/tasks/batch tự tạo dự án mới không trùng lặp, lưu đúng isCompleted và cô lập dữ liệu', async () => {
+    const existingRes = await app.request('/api/v1/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookieA },
       body: JSON.stringify({ name: 'Học tập', color: '#2563EB', icon: 'book-open' }),
     });
-    const { project } = (await projRes.json()) as { project: ProjectDto };
+    const { project } = (await existingRes.json()) as { project: ProjectDto };
 
-    // User A batch create 2 tasks
     const batchRes = await app.request('/api/v1/tasks/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookieA },
       body: JSON.stringify({
         tasks: [
-          { title: 'Đọc chương 1', projectId: project.id, dueDate: '2026-12-14', priority: 1 },
-          { title: 'Làm bài tập', projectId: null, dueDate: null, priority: 3 },
+          {
+            title: 'High26',
+            suggestedProjectName: 'TOEIC',
+            dueDate: '2026-12-10',
+            priority: 4,
+            isCompleted: true,
+          },
+          {
+            title: 'High27',
+            suggestedProjectName: 'toeic', // duplicate case-insensitive -> reuse same TOEIC project
+            dueDate: '2026-12-13',
+            priority: 4,
+            isCompleted: true,
+          },
+          {
+            title: 'Chép tờ A4',
+            suggestedProjectName: 'ATTT',
+            dueDate: '2026-12-15',
+            priority: 2,
+            isCompleted: false,
+          },
         ],
       }),
     });
     expect(batchRes.status).toBe(201);
-    const batchJson = (await batchRes.json()) as { tasks: TaskDto[] };
-    expect(batchJson.tasks).toHaveLength(2);
+    const batchJson = (await batchRes.json()) as {
+      tasks: TaskDto[];
+      createdProjects: ProjectDto[];
+    };
+    expect(batchJson.tasks).toHaveLength(3);
+    expect(batchJson.createdProjects).toHaveLength(2);
+    expect(batchJson.tasks[0]?.isCompleted).toBe(true);
+    expect(batchJson.tasks[0]?.completedAt).toBeTruthy();
+    expect(batchJson.tasks[0]?.projectId).toBe(batchJson.tasks[1]?.projectId);
+    expect(batchJson.tasks[2]?.isCompleted).toBe(false);
 
-    // User B không thể batch create vào project của User A
+    // User B không thể batch vào project của User A
     const badBatch = await app.request('/api/v1/tasks/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookieB },

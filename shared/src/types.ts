@@ -76,9 +76,11 @@ export interface AiProposedTaskDto {
   title: string;
   description: string;
   projectId: string | null;
+  suggestedProjectName: string | null;
   sectionId: string | null;
   dueDate: string | null;
   priority: TaskPriority;
+  isCompleted: boolean;
 }
 
 export interface AiParseResponseDto {
