@@ -22,7 +22,7 @@ pnpm-debug.log*
 *.sql
 *.dump
 *.tar.gz
-!supabase/migrations/*.sql
+!server/drizzle/*.sql
 
 # Testing & Playwright artifacts
 playwright-report/
