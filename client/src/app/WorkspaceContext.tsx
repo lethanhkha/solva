@@ -1,6 +1,7 @@
 import type { TaskDto } from '@solva/shared';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Toast, type ToastData } from '../components/ui/Toast.js';
+import { getTodayIsoDate } from '../lib/dateUtils.js';
 
 export interface QuickAddDefaults {
   projectId?: string | null;
@@ -30,7 +31,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const openQuickAdd = useCallback((defaults: QuickAddDefaults = {}) => {
-    setQuickAddDefaults(defaults);
+    const resolved: QuickAddDefaults = { ...defaults };
+    const pathname = window.location.pathname;
+    if (resolved.projectId === undefined && pathname.startsWith('/projects/')) {
+      const idFromUrl = pathname.split('/')[2];
+      if (idFromUrl) resolved.projectId = idFromUrl;
+    }
+    if (resolved.dueDate === undefined && pathname === '/today') {
+      resolved.dueDate = getTodayIsoDate();
+    }
+    setQuickAddDefaults(resolved);
     setQuickAddOpen(true);
   }, []);
 

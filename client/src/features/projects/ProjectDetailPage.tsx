@@ -205,6 +205,7 @@ export function ProjectDetailPage() {
                 variant="ghost"
                 size="sm"
                 title="Sửa dự án"
+                aria-label="Sửa dự án"
                 onClick={() => setEditingProject(project)}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -214,6 +215,7 @@ export function ProjectDetailPage() {
                 variant="ghost"
                 size="sm"
                 title={project.isArchived ? 'Khôi phục dự án' : 'Lưu trữ dự án'}
+                aria-label={project.isArchived ? 'Khôi phục dự án' : 'Lưu trữ dự án'}
                 onClick={handleToggleArchive}
               >
                 {project.isArchived ? (
@@ -227,6 +229,7 @@ export function ProjectDetailPage() {
                 variant="ghost"
                 size="sm"
                 title="Xóa dự án"
+                aria-label="Xóa dự án"
                 className="text-[var(--status-danger)] hover:bg-red-50 hover:text-[var(--status-danger)]"
                 onClick={() => setDeletingProject(project)}
               >

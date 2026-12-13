@@ -15,8 +15,16 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    if (!commandPaletteOpen) setQuery('');
-  }, [commandPaletteOpen]);
+    if (!commandPaletteOpen) {
+      setQuery('');
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCommandPaletteOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [commandPaletteOpen, setCommandPaletteOpen]);
 
   const { data, isFetching } = useQuery({
     queryKey: queryKeys.search(query.trim()),
