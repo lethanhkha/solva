@@ -1,0 +1,68 @@
+export type AppErrorCode =
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'RATE_LIMITED'
+  | 'NETWORK_ERROR'
+  | 'UNKNOWN_ERROR';
+
+export interface ApiErrorResponse {
+  error: {
+    code: AppErrorCode;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export interface UserDto {
+  id: string;
+  email: string;
+  fullName: string;
+  createdAt: string;
+}
+
+export interface ProjectDto {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  isArchived: boolean;
+  position: number;
+  totalTasks: number;
+  completedTasks: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SectionDto {
+  id: string;
+  projectId: string;
+  name: string;
+  position: number;
+  createdAt: string;
+}
+
+export type TaskPriority = 1 | 2 | 3 | 4;
+export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project';
+
+export interface TaskDto {
+  id: string;
+  projectId: string | null;
+  sectionId: string | null;
+  title: string;
+  description: string;
+  dueDate: string | null;
+  priority: TaskPriority;
+  isCompleted: boolean;
+  completedAt: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SearchResultDto {
+  projects: ProjectDto[];
+  tasks: TaskDto[];
+}

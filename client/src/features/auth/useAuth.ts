@@ -1,0 +1,63 @@
+import type { UserDto } from '@solva/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
+import { queryKeys } from '../../lib/queryKeys.js';
+
+export function useAuth() {
+  const queryClient = useQueryClient();
+
+  const meQuery = useQuery({
+    queryKey: queryKeys.me,
+    queryFn: async () => {
+      try {
+        const res = await apiRequest<{ user: UserDto }>('/auth/me');
+        return res.user;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const loginMutation = useMutation({
+    mutationFn: (payload: { email: string; password: string }) =>
+      apiRequest<{ user: UserDto }>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.me, data.user);
+    },
+  });
+
+  const registerMutation = useMutation({
+    mutationFn: (payload: { email: string; password: string; fullName: string }) =>
+      apiRequest<{ user: UserDto }>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.me, data.user);
+    },
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: () => apiRequest<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.me, null);
+    },
+  });
+
+  return {
+    user: meQuery.data ?? null,
+    isLoading: meQuery.isLoading,
+    loginMutation,
+    registerMutation,
+    logoutMutation,
+  };
+}

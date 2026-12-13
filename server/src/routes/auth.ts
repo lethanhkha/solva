@@ -1,0 +1,129 @@
+import { loginSchema, registerSchema } from '@solva/shared';
+import { eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import type { SolvaDb } from '../db/index.js';
+import { sessions, users } from '../db/schema.js';
+import {
+  clearSessionCookie,
+  generateSessionToken,
+  getSessionExpiry,
+  hashPassword,
+  hashSessionToken,
+  readSessionCookie,
+  setSessionCookie,
+  verifyPassword,
+} from '../lib/auth.js';
+import { createRequireAuth } from '../middleware/requireAuth.js';
+import { authRateLimit, jsonError } from '../middleware/security.js';
+
+export function createAuthRoutes(db: SolvaDb) {
+  const app = new Hono();
+  const requireAuth = createRequireAuth(db);
+
+  app.post('/auth/register', authRateLimit, async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = registerSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu đăng ký không hợp lệ.',
+        parsed.error.flatten(),
+      );
+    }
+
+    const { email, password, fullName } = parsed.data;
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (existing.length > 0) {
+      return jsonError(c, 409, 'CONFLICT', 'Email này đã được đăng ký.');
+    }
+
+    const passwordHash = await hashPassword(password);
+    const [created] = await db
+      .insert(users)
+      .values({ email, passwordHash, fullName })
+      .returning({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        createdAt: users.createdAt,
+      });
+
+    if (!created) {
+      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo tài khoản.');
+    }
+
+    const rawToken = generateSessionToken();
+    await db.insert(sessions).values({
+      userId: created.id,
+      tokenHash: hashSessionToken(rawToken),
+      expiresAt: getSessionExpiry(),
+    });
+    setSessionCookie(c, rawToken);
+
+    return c.json(
+      {
+        user: {
+          id: created.id,
+          email: created.email,
+          fullName: created.fullName,
+          createdAt: created.createdAt.toISOString(),
+        },
+      },
+      201,
+    );
+  });
+
+  app.post('/auth/login', authRateLimit, async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu đăng nhập không hợp lệ.',
+      );
+    }
+
+    const { email, password } = parsed.data;
+    const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const user = rows[0];
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      return jsonError(c, 401, 'UNAUTHORIZED', 'Email hoặc mật khẩu không chính xác.');
+    }
+
+    const rawToken = generateSessionToken();
+    await db.insert(sessions).values({
+      userId: user.id,
+      tokenHash: hashSessionToken(rawToken),
+      expiresAt: getSessionExpiry(),
+    });
+    setSessionCookie(c, rawToken);
+
+    return c.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        createdAt: user.createdAt.toISOString(),
+      },
+    });
+  });
+
+  app.post('/auth/logout', async (c) => {
+    const rawToken = readSessionCookie(c);
+    if (rawToken) {
+      await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(rawToken)));
+    }
+    clearSessionCookie(c);
+    return c.json({ ok: true });
+  });
+
+  app.get('/auth/me', requireAuth, (c) => {
+    return c.json({ user: c.get('user') });
+  });
+
+  return app;
+}

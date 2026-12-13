@@ -1,0 +1,36 @@
+{
+  "name": "solva",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c green,cyan \"npm run dev -w @solva/server\" \"npm run dev -w @solva/client\"",
+    "dev:server": "npm run dev -w @solva/server",
+    "dev:client": "npm run dev -w @solva/client",
+    "build": "npm run build -w @solva/shared && npm run build -w @solva/server && npm run build -w @solva/client",
+    "typecheck": "npm run build -w @solva/shared && npm run typecheck -w @solva/server && npm run typecheck -w @solva/client",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate -w @solva/server",
+    "db:migrate": "npm run db:migrate -w @solva/server"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.24.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.24.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.29.0",
+    "vitest": "^3.1.1"
+  }
+}

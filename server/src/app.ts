@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import type { SolvaDb } from './db/index.js';
+import { AppHttpError, jsonError, securityHeaders } from './middleware/security.js';
+import { createAuthRoutes } from './routes/auth.js';
+import { createHealthRoutes } from './routes/health.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function createApp(db: SolvaDb) {
+  const app = new Hono();
+
+  app.use('*', securityHeaders);
+
+  app.onError((err, c) => {
+    if (err instanceof AppHttpError) {
+      return jsonError(c, err.status, err.code, err.message, err.details);
+    }
+    console.error('[solva-server] Unhandled error:', err);
+    return jsonError(c, 500, 'UNKNOWN_ERROR', 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại.');
+  });
+
+  const api = new Hono();
+  api.route('/', createHealthRoutes(db));
+  api.route('/', createAuthRoutes(db));
+
+  app.route('/api/v1', api);
+
+  const clientDistDir = path.resolve(__dirname, '../../client/dist');
+  if (fs.existsSync(clientDistDir)) {
+    app.use('/*', serveStatic({ root: clientDistDir }));
+    app.get('*', async (c) => {
+      if (c.req.path.startsWith('/api/')) {
+        return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy endpoint.');
+      }
+      const html = await fs.promises.readFile(path.join(clientDistDir, 'index.html'), 'utf8');
+      return c.html(html);
+    });
+  }
+
+  return app;
+}

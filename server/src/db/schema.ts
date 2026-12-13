@@ -1,0 +1,121 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  index,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  fullName: text('full_name').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_sessions_token_hash').on(table.tokenHash),
+    index('idx_sessions_expires_at').on(table.expiresAt),
+  ],
+);
+
+export const projects = pgTable(
+  'projects',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#64748B'),
+    icon: text('icon').notNull().default('folder'),
+    isArchived: boolean('is_archived').notNull().default(false),
+    position: doublePrecision('position').notNull().default(1000),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_projects_name_len', sql`char_length(trim(${table.name})) BETWEEN 1 AND 80`),
+    index('idx_projects_user_active').on(table.userId, table.isArchived, table.position),
+  ],
+);
+
+export const sections = pgTable(
+  'sections',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    position: doublePrecision('position').notNull().default(1000),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_sections_name_len', sql`char_length(trim(${table.name})) BETWEEN 1 AND 80`),
+    index('idx_sections_project').on(table.projectId, table.position),
+  ],
+);
+
+export const tasks = pgTable(
+  'tasks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+    sectionId: uuid('section_id').references(() => sections.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    dueDate: date('due_date', { mode: 'string' }),
+    priority: smallint('priority').notNull().default(4),
+    isCompleted: boolean('is_completed').notNull().default(false),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    position: doublePrecision('position').notNull().default(1000),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_tasks_title_len', sql`char_length(trim(${table.title})) BETWEEN 1 AND 200`),
+    check('chk_tasks_priority_range', sql`${table.priority} BETWEEN 1 AND 4`),
+    index('idx_tasks_user_inbox')
+      .on(table.userId, table.isCompleted, table.position)
+      .where(sql`${table.projectId} IS NULL`),
+    index('idx_tasks_user_due')
+      .on(table.userId, table.isCompleted, table.dueDate)
+      .where(sql`${table.dueDate} IS NOT NULL`),
+    index('idx_tasks_user_project').on(
+      table.userId,
+      table.projectId,
+      table.sectionId,
+      table.isCompleted,
+      table.position,
+    ),
+    index('idx_tasks_user_completed')
+      .on(table.userId, table.completedAt)
+      .where(sql`${table.isCompleted} = true`),
+  ],
+);
