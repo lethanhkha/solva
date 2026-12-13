@@ -72,6 +72,10 @@
 5. **Tìm kiếm nhanh (`Cmd/Ctrl + K`):**
    - Hộp thoại tìm kiếm tức thì theo tên công việc và tên dự án, cho phép nhảy thẳng tới kết quả bằng bàn phím hoặc chuột.
 
+6. **Ghi chú nhanh bằng Chatbot AI (v1.1):**
+   - Mở nhanh bằng phím tắt `A` hoặc nút **Ghi chú AI** trên Sidebar / header Mobile.
+   - Cho phép nhập ghi chú tự nhiên bằng tiếng Việt, AI tự tách thành danh sách công việc đề xuất (tự khớp dự án hiện có, tính hạn chót từ ngày hôm nay, gợi ý mức ưu tiên P1–P4), hiển thị thẻ xem trước để chỉnh sửa/tích chọn rồi lưu hàng loạt 1 click.
+
 ### 4.2. Ngoài phạm vi (Out-of-Scope — Backlog v1.1+)
 - Làm việc nhóm, mời thành viên, chia sẻ dự án hoặc phân quyền Owner/Member.
 - Góc nhìn Kanban kéo-thả cột, Lịch biểu (Calendar) lưới tháng/tuần, biểu đồ Gantt.

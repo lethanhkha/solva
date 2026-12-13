@@ -66,3 +66,28 @@ export interface SearchResultDto {
   projects: ProjectDto[];
   tasks: TaskDto[];
 }
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiProposedTaskDto {
+  title: string;
+  description: string;
+  projectId: string | null;
+  sectionId: string | null;
+  dueDate: string | null;
+  priority: TaskPriority;
+}
+
+export interface AiParseResponseDto {
+  reply: string;
+  tasks: AiProposedTaskDto[];
+  model: string;
+}
+
+export interface AiStatusDto {
+  enabled: boolean;
+  model: string | null;
+}

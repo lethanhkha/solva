@@ -190,8 +190,9 @@ erDiagram
 | **Auth** | `POST /api/v1/auth/register`<br>`POST /api/v1/auth/login`<br>`POST /api/v1/auth/logout`<br>`GET /api/v1/auth/me` | Set/clear cookie `HttpOnly` (`solva_session`); `register` tự tạo session đăng nhập ngay |
 | **Projects** | `GET /api/v1/projects`<br>`POST /api/v1/projects`<br>`PATCH /api/v1/projects/:id`<br>`DELETE /api/v1/projects/:id` | `GET` trả về kèm `totalTasks` và `completedTasks` để vẽ thanh tiến độ; `DELETE` hỗ trợ query `?mode=move_to_inbox\|delete_tasks` |
 | **Sections** | `GET /api/v1/projects/:projectId/sections`<br>`POST /api/v1/projects/:projectId/sections`<br>`PATCH /api/v1/sections/:id`<br>`DELETE /api/v1/sections/:id` | `DELETE` section đưa các task thuộc section đó về `section_id = NULL` trong cùng dự án |
-| **Tasks** | `GET /api/v1/tasks?view=inbox\|today\|upcoming\|completed\|project&projectId=...`<br>`POST /api/v1/tasks`<br>`PATCH /api/v1/tasks/:id`<br>`PATCH /api/v1/tasks/:id/toggle`<br>`POST /api/v1/tasks/reschedule-overdue`<br>`PATCH /api/v1/tasks/reorder`<br>`DELETE /api/v1/tasks/:id` | `reschedule-overdue`: dời toàn bộ task chưa xong có `due_date < today` sang `today`; `reorder`: cập nhật `position` (và `section_id` nếu kéo sang section khác) |
+| **Tasks** | `GET /api/v1/tasks?view=inbox\|today\|upcoming\|completed\|project&projectId=...`<br>`POST /api/v1/tasks`<br>`POST /api/v1/tasks/batch`<br>`PATCH /api/v1/tasks/:id`<br>`PATCH /api/v1/tasks/:id/toggle`<br>`POST /api/v1/tasks/reschedule-overdue`<br>`PATCH /api/v1/tasks/reorder`<br>`DELETE /api/v1/tasks/:id` | `batch`: lưu hàng loạt tối đa 20 task từ Chatbot AI; `reschedule-overdue`: dời toàn bộ task chưa xong có `due_date < today` sang `today`; `reorder`: cập nhật `position` (và `section_id` nếu kéo sang section khác) |
 | **Search** | `GET /api/v1/search?q=...` | Tìm kiếm tức thì theo tên công việc và tên dự án của user hiện tại |
+| **AI Assistant** | `GET /api/v1/ai/status`<br>`POST /api/v1/ai/parse` | Phân tích ghi chú tiếng Việt bằng OpenAI-compatible Free LLM (`Cerebras` / `Gemini` / `Groq`) với fallback tự động và lọc chống hallucination ID |
 
 ### 4.2. Chuẩn mã lỗi ứng dụng (`AppError`)
 

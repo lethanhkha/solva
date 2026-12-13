@@ -10,11 +10,13 @@ import {
   Menu,
   Plus,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
+import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
 import { useAuth } from '../features/auth/useAuth.js';
 import { ProjectModal } from '../features/projects/ProjectModal.js';
 import { useProjects } from '../features/projects/useProjects.js';
@@ -38,7 +40,7 @@ const navItems = [
 
 export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const { user, logoutMutation } = useAuth();
-  const { openQuickAdd, setCommandPaletteOpen } = useWorkspace();
+  const { openQuickAdd, setCommandPaletteOpen, setAiDrawerOpen } = useWorkspace();
   const { data: allProjects = [] } = useProjects(true);
   const navigate = useNavigate();
 
@@ -105,6 +107,20 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               Tìm kiếm...
             </span>
             <span className="kbd-badge">⌘K</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setAiDrawerOpen(true);
+            }}
+            className="flex h-8 w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              Ghi chú AI
+            </span>
+            <span className="kbd-badge">A</span>
           </button>
         </div>
 
@@ -276,6 +292,14 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={() => setAiDrawerOpen(true)}
+              aria-label="Ghi chú AI"
+              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Sparkles className="h-4 w-4 text-[var(--accent-primary)]" />
+            </button>
+            <button
+              type="button"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Tìm kiếm"
               className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
@@ -306,6 +330,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       <QuickAddModal />
       <TaskDetailModal />
       <CommandPalette />
+      <AiAssistantDrawer />
     </div>
   );
 }

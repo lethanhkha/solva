@@ -16,6 +16,8 @@ interface WorkspaceContextValue {
   closeQuickAdd: () => void;
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: (open: boolean) => void;
+  aiDrawerOpen: boolean;
+  setAiDrawerOpen: (open: boolean) => void;
   selectedTask: TaskDto | null;
   setSelectedTask: (task: TaskDto | null) => void;
   showToast: (toast: Omit<ToastData, 'id'>) => void;
@@ -27,6 +29,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddDefaults, setQuickAddDefaults] = useState<QuickAddDefaults>({});
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
 
@@ -71,6 +74,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'q') {
         e.preventDefault();
         openQuickAdd({});
+        return;
+      }
+
+      if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setAiDrawerOpen(true);
       }
     };
 
@@ -87,6 +96,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         closeQuickAdd,
         commandPaletteOpen,
         setCommandPaletteOpen,
+        aiDrawerOpen,
+        setAiDrawerOpen,
         selectedTask,
         setSelectedTask,
         showToast,

@@ -5,6 +5,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import type { SolvaDb } from './db/index.js';
 import { AppHttpError, jsonError, securityHeaders } from './middleware/security.js';
+import { createAiRoutes } from './routes/ai.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createProjectRoutes } from './routes/projects.js';
@@ -32,6 +33,7 @@ export function createApp(db: SolvaDb) {
   api.route('/', createProjectRoutes(db));
   api.route('/', createTaskRoutes(db));
   api.route('/', createSearchRoutes(db));
+  api.route('/', createAiRoutes(db));
 
   app.route('/api/v1', api);
 

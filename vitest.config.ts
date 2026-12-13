@@ -4,5 +4,6 @@ export default defineConfig({
   test: {
     include: ['shared/src/**/*.test.ts', 'server/src/**/*.test.ts', 'client/src/**/*.test.ts'],
     environment: 'node',
+    fileParallelism: false,
   },
 });

@@ -5,7 +5,7 @@
 ## Tính năng chính (MVP 1)
 - **4 góc nhìn thông minh:** `Inbox`, `Hôm nay` (kèm khối `Quá hạn` & nút dời tất cả sang hôm nay), `Sắp tới` (nhóm theo ngày), `Đã hoàn thành` (cho phép khôi phục).
 - **Quản lý Dự án & Phân mục:** Tạo/sửa/lưu trữ/xóa dự án (chọn chuyển việc về Inbox hoặc xóa kèm), thanh tiến độ (`done/total` & `%`), chia nhóm bằng `Sections`.
-- **Thao tác siêu nhanh:** `Quick Add` (phím `Q`, tự nhận ngữ cảnh Dự án/Hôm nay), `Command Palette` (`Cmd/Ctrl + K`), lọc ưu tiên `P1–P4`, kéo-thả sắp xếp vị trí, **Optimistic UI + Undo Toast 5 giây**.
+- **Thao tác siêu nhanh:** `Quick Add` (phím `Q`, tự nhận ngữ cảnh Dự án/Hôm nay), **Ghi chú AI** (phím `A`, tách ghi chú tiếng Việt tự nhiên thành nhiều công việc), `Command Palette` (`Cmd/Ctrl + K`), lọc ưu tiên `P1–P4`, kéo-thả sắp xếp vị trí, **Optimistic UI + Undo Toast 5 giây**.
 - **Bảo mật:** Tài khoản cá nhân dùng Session Cookie (`HttpOnly`) + `bcryptjs`, cô lập dữ liệu tuyệt đối theo `user_id`.
 
 ## Kiến trúc Monorepo

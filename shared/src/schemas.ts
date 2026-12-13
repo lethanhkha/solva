@@ -84,3 +84,34 @@ export const reorderTaskSchema = z.object({
   position: z.number().finite(),
   sectionId: z.string().uuid().nullable().optional(),
 });
+
+export const aiChatMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(2000),
+});
+
+export const aiParseNoteSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập nội dung ghi chú')
+    .max(2000, 'Ghi chú tối đa 2000 ký tự'),
+  today: dateStringSchema,
+  history: z.array(aiChatMessageSchema).max(6).optional(),
+});
+
+export const aiProposedTaskSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).default(''),
+  projectId: z.string().uuid().nullable().default(null),
+  sectionId: z.string().uuid().nullable().default(null),
+  dueDate: dateStringSchema.nullable().default(null),
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
+});
+
+export const batchCreateTasksSchema = z.object({
+  tasks: z
+    .array(createTaskSchema)
+    .min(1, 'Cần ít nhất 1 công việc')
+    .max(20, 'Tối đa 20 công việc mỗi lượt'),
+});

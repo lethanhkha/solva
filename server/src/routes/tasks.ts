@@ -1,4 +1,5 @@
 import {
+  batchCreateTasksSchema,
   createTaskSchema,
   reorderTaskSchema,
   updateTaskSchema,
@@ -182,6 +183,54 @@ export function createTaskRoutes(db: SolvaDb) {
     }
 
     return c.json({ task: toTaskDto(created) }, 201);
+  });
+
+  app.post('/tasks/batch', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = batchCreateTasksSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Danh sách công việc không hợp lệ.',
+      );
+    }
+
+    for (const item of parsed.data.tasks) {
+      const ownerErr = await assertProjectAndSectionOwnership(
+        user.id,
+        item.projectId,
+        item.sectionId,
+      );
+      if (ownerErr) {
+        return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+      }
+    }
+
+    const [maxPos] = await db
+      .select({ max: sql<number>`coalesce(max(${tasks.position}), 0)` })
+      .from(tasks)
+      .where(eq(tasks.userId, user.id));
+
+    let currentPos = Number(maxPos?.max ?? 0);
+    const valuesToInsert = parsed.data.tasks.map((item) => {
+      currentPos += 1000;
+      return {
+        userId: user.id,
+        title: item.title,
+        description: item.description,
+        projectId: item.projectId ?? null,
+        sectionId: item.projectId ? (item.sectionId ?? null) : null,
+        dueDate: item.dueDate ?? null,
+        priority: item.priority,
+        position: currentPos,
+      };
+    });
+
+    const createdRows = await db.insert(tasks).values(valuesToInsert).returning();
+    return c.json({ tasks: createdRows.map(toTaskDto) }, 201);
   });
 
   app.post('/tasks/reschedule-overdue', async (c) => {
