@@ -53,10 +53,10 @@ const PRIORITY_FILTERS: Array<{ value: TaskPriority | 'all'; label: string }> = 
 ];
 
 export function SmartViewPage({ view }: SmartViewPageProps) {
-  const { openQuickAdd, setSelectedTask, showToast } = useWorkspace();
+  const { openQuickAdd, setSelectedTask } = useWorkspace();
   const { data: tasks = [], isLoading, isError, refetch } = useTasks(view);
   const { data: projects = [] } = useProjects(true);
-  const { toggleTask, deleteTask, rescheduleOverdue, reorderTask } = useTaskMutations();
+  const { toggleTask, deleteTaskWithUndo, rescheduleOverdue, reorderTask } = useTaskMutations();
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -94,9 +94,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
   };
 
   const handleDelete = (task: TaskDto) => {
-    deleteTask.mutate(task.id, {
-      onSuccess: () => showToast({ message: `Đã xóa "${task.title}"` }),
-    });
+    deleteTaskWithUndo(task);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {

@@ -13,7 +13,7 @@ import { useTaskMutations } from './useTasks.js';
 export function TaskInspectorPanel() {
   const { selectedTask, setSelectedTask, showToast } = useWorkspace();
   const { data: projects = [] } = useProjects(false);
-  const { updateTask, deleteTask, toggleTask } = useTaskMutations();
+  const { updateTask, deleteTaskWithUndo, toggleTask } = useTaskMutations();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -71,10 +71,9 @@ export function TaskInspectorPanel() {
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!selectedTask) return;
-    await deleteTask.mutateAsync(selectedTask.id);
-    showToast({ message: 'Đã xóa công việc' });
+    deleteTaskWithUndo(selectedTask);
     setSelectedTask(null);
   };
 
@@ -271,7 +270,6 @@ export function TaskInspectorPanel() {
                   variant="ghost"
                   className="text-[var(--status-danger)] hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)]"
                   onClick={handleDelete}
-                  disabled={deleteTask.isPending}
                 >
                   <Trash2 className="h-4 w-4" />
                   Xóa việc

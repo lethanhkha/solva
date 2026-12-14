@@ -48,7 +48,7 @@ export function ProjectDetailPage() {
 
   const { updateProject } = useProjectMutations();
   const { createSection, deleteSection } = useSectionMutations(projectId ?? '');
-  const { toggleTask, deleteTask, reorderTask } = useTaskMutations();
+  const { toggleTask, deleteTaskWithUndo, reorderTask } = useTaskMutations();
 
   const [editingProject, setEditingProject] = useState<ProjectDto | null>(null);
   const [deletingProject, setDeletingProject] = useState<ProjectDto | null>(null);
@@ -361,7 +361,7 @@ export function ProjectDetailPage() {
                         toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
                       }
                       onSelect={setSelectedTask}
-                      onDelete={(t) => deleteTask.mutate(t.id)}
+                      onDelete={deleteTaskWithUndo}
                       sortable
                     />
                   ))}
@@ -425,7 +425,7 @@ export function ProjectDetailPage() {
                               })
                             }
                             onSelect={setSelectedTask}
-                            onDelete={(t) => deleteTask.mutate(t.id)}
+                            onDelete={deleteTaskWithUndo}
                             sortable
                           />
                         ))}
@@ -528,7 +528,7 @@ export function ProjectDetailPage() {
                           })
                         }
                         onSelect={setSelectedTask}
-                        onDelete={(t) => deleteTask.mutate(t.id)}
+                        onDelete={deleteTaskWithUndo}
                       />
                     ))}
                   </div>

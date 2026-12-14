@@ -135,10 +135,17 @@ async function run() {
     await page.getByText('0/2 việc hoàn thành · 0%').waitFor({ state: 'visible' });
     console.log('[QA] TC-11 PASS: Optimistic complete + Undo toast');
 
-    // Navigate to Today view & screenshot Light + Dark
+    // Navigate to Today view & test Delete with 5s Undo + Light/Dark screenshots
     await page.getByRole('link', { name: 'Hôm nay' }).click();
     await page.waitForURL('**/today');
     await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+
+    await page.getByRole('button', { name: 'Xóa Hoàn thiện UI Solva' }).click();
+    await page.getByText('Đã xóa "Hoàn thiện UI Solva"').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+    console.log('[QA] Delete + 5s Undo Toast PASS');
+
     await page.screenshot({
       path: path.join(scratchDir, 'qa-desktop-today-light.png'),
       fullPage: true,

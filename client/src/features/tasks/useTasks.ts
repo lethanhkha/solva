@@ -1,9 +1,22 @@
 import type { ProjectDto, TaskDto, TaskPriority, TaskViewType } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { apiRequest } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
 import { queryKeys } from '../../lib/queryKeys.js';
+
+const pendingDeletes = new Map<string, { timer: number; flush: () => void }>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => {
+    for (const [, entry] of pendingDeletes) {
+      window.clearTimeout(entry.timer);
+      entry.flush();
+    }
+    pendingDeletes.clear();
+  });
+}
 
 export function useTasks(view: TaskViewType, projectId?: string, includeCompleted = false) {
   const today = getTodayIsoDate();
@@ -185,10 +198,100 @@ export function useTaskMutations() {
     onSettled: invalidateAll,
   });
 
+  const deleteTaskWithUndo = useCallback(
+    (task: TaskDto) => {
+      const existingPending = pendingDeletes.get(task.id);
+      if (existingPending) {
+        window.clearTimeout(existingPending.timer);
+        pendingDeletes.delete(task.id);
+      }
+
+      const previousTaskQueries = queryClient.getQueriesData<TaskDto[]>({ queryKey: ['tasks'] });
+      const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
+        queryKey: ['projects'],
+      });
+
+      for (const [key, list] of previousTaskQueries) {
+        if (!list) continue;
+        queryClient.setQueryData<TaskDto[]>(
+          key,
+          list.filter((t) => t.id !== task.id),
+        );
+      }
+
+      if (task.projectId) {
+        for (const [key, projs] of previousProjectQueries) {
+          if (!projs) continue;
+          queryClient.setQueryData<ProjectDto[]>(
+            key,
+            projs.map((p) =>
+              p.id === task.projectId
+                ? {
+                    ...p,
+                    totalTasks: Math.max(0, p.totalTasks - 1),
+                    completedTasks: task.isCompleted
+                      ? Math.max(0, p.completedTasks - 1)
+                      : p.completedTasks,
+                  }
+                : p,
+            ),
+          );
+        }
+      }
+
+      const restoreSnapshot = () => {
+        for (const [key, data] of previousTaskQueries) {
+          queryClient.setQueryData(key, data);
+        }
+        for (const [key, data] of previousProjectQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      };
+
+      const commitDelete = async () => {
+        pendingDeletes.delete(task.id);
+        try {
+          await apiRequest<{ ok: boolean }>(`/tasks/${task.id}`, { method: 'DELETE' });
+          invalidateAll();
+        } catch {
+          restoreSnapshot();
+          showToast({ message: 'Không thể xóa công việc. Đã khôi phục.', variant: 'error' });
+        }
+      };
+
+      const flushOnUnload = () => {
+        fetch(`/api/v1/tasks/${task.id}`, {
+          method: 'DELETE',
+          credentials: 'include',
+          keepalive: true,
+        }).catch(() => {});
+      };
+
+      const timer = window.setTimeout(commitDelete, 5000);
+      pendingDeletes.set(task.id, { timer, flush: flushOnUnload });
+
+      showToast({
+        message: `Đã xóa "${task.title}"`,
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const entry = pendingDeletes.get(task.id);
+          if (entry) {
+            window.clearTimeout(entry.timer);
+            pendingDeletes.delete(task.id);
+          }
+          restoreSnapshot();
+        },
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queryClient, showToast],
+  );
+
   return {
     createTask,
     updateTask,
     deleteTask,
+    deleteTaskWithUndo,
     toggleTask,
     rescheduleOverdue,
     reorderTask,
