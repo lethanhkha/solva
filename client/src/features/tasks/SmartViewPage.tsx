@@ -1,6 +1,7 @@
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { TaskDto, TaskPriority, TaskViewType } from '@solva/shared';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { AlertCircle, CalendarCheck, CalendarClock, CheckCircle2, Inbox, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AppShell } from '../../app/AppShell.js';
@@ -151,21 +152,31 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                 aria-label="Lọc theo mức độ ưu tiên"
                 className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
-                {PRIORITY_FILTERS.map((f) => (
-                  <button
-                    key={String(f.value)}
-                    type="button"
-                    onClick={() => setPriorityFilter(f.value)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
-                      priorityFilter === f.value
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                    )}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+                {PRIORITY_FILTERS.map((f) => {
+                  const active = priorityFilter === f.value;
+                  return (
+                    <button
+                      key={String(f.value)}
+                      type="button"
+                      onClick={() => setPriorityFilter(f.value)}
+                      className={cn(
+                        'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                        active
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId={`smart-priority-pill-${view}`}
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[var(--bg-surface)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{f.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -226,55 +237,63 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           </div>
         )}
 
-        {!isLoading && !isError && view === 'today' && overdueTasks.length > 0 && (
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold text-[var(--status-danger)]">
-                Quá hạn (<span className="font-mono-tabular">{overdueTasks.length}</span>)
-              </h2>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => rescheduleOverdue.mutate()}
-                disabled={rescheduleOverdue.isPending}
-              >
-                {rescheduleOverdue.isPending ? 'Đang dời...' : 'Dời tất cả sang hôm nay'}
-              </Button>
-            </div>
-            <div className="space-y-1.5">
-              {overdueTasks.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  project={task.projectId ? projectMap.get(task.projectId) : undefined}
-                  onToggle={handleToggle}
-                  onSelect={setSelectedTask}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+        {!isLoading && !isError && view === 'today' && (overdueTasks.length > 0 || todayTasks.length > 0) && (
+          <LayoutGroup id="today-tasks-flow">
+            {overdueTasks.length > 0 && (
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[13px] font-semibold text-[var(--status-danger)]">
+                    Quá hạn (<span className="font-mono-tabular">{overdueTasks.length}</span>)
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => rescheduleOverdue.mutate()}
+                    disabled={rescheduleOverdue.isPending}
+                  >
+                    {rescheduleOverdue.isPending ? 'Đang dời...' : 'Dời tất cả sang hôm nay'}
+                  </Button>
+                </div>
+                <div className="space-y-1.5">
+                  <AnimatePresence mode="popLayout">
+                    {overdueTasks.map((task) => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                        onToggle={handleToggle}
+                        onSelect={setSelectedTask}
+                        onDelete={handleDelete}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </div>
+              </section>
+            )}
 
-        {!isLoading && !isError && view === 'today' && todayTasks.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">
-              Hôm nay (<span className="font-mono-tabular">{todayTasks.length}</span>)
-            </h2>
-            <div className="space-y-1.5">
-              {todayTasks.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  project={task.projectId ? projectMap.get(task.projectId) : undefined}
-                  onToggle={handleToggle}
-                  onSelect={setSelectedTask}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </div>
-          </section>
+            {todayTasks.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">
+                  Hôm nay (<span className="font-mono-tabular">{todayTasks.length}</span>)
+                </h2>
+                <div className="space-y-1.5">
+                  <AnimatePresence mode="popLayout">
+                    {todayTasks.map((task) => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                        onToggle={handleToggle}
+                        onSelect={setSelectedTask}
+                        onDelete={handleDelete}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </div>
+              </section>
+            )}
+          </LayoutGroup>
         )}
 
         {!isLoading && !isError && view === 'inbox' && todayTasks.length > 0 && (

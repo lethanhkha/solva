@@ -1,11 +1,11 @@
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { ProjectDto, TaskDto, TaskPriority } from '@solva/shared';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   AlertCircle,
   Archive,
   ArchiveRestore,
-  ChevronDown,
   ChevronRight,
   FolderOpen,
   Pencil,
@@ -181,7 +181,12 @@ export function ProjectDetailPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-lg border bg-[var(--bg-surface)] transition-colors duration-300',
+                  percent === 100 && project.totalTasks > 0
+                    ? 'border-[var(--status-success)]'
+                    : 'border-[var(--border-subtle)]',
+                )}
               >
                 <ProjectIconView icon={project.icon} color={project.color} className="h-4 w-4" />
               </div>
@@ -208,21 +213,31 @@ export function ProjectDetailPage() {
                 aria-label="Lọc theo mức độ ưu tiên"
                 className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
-                {(['all', 1, 2, 3] as const).map((val) => (
-                  <button
-                    key={String(val)}
-                    type="button"
-                    onClick={() => setPriorityFilter(val)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
-                      priorityFilter === val
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                    )}
-                  >
-                    {val === 'all' ? 'Tất cả' : `P${val}`}
-                  </button>
-                ))}
+                {(['all', 1, 2, 3] as const).map((val) => {
+                  const active = priorityFilter === val;
+                  return (
+                    <button
+                      key={String(val)}
+                      type="button"
+                      onClick={() => setPriorityFilter(val)}
+                      className={cn(
+                        'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                        active
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="project-priority-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[var(--bg-surface)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{val === 'all' ? 'Tất cả' : `P${val}`}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <Button
@@ -273,9 +288,12 @@ export function ProjectDetailPage() {
           </div>
 
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${percent}%`, backgroundColor: project.color }}
+            <motion.div
+              className="h-full rounded-full"
+              initial={false}
+              animate={{ width: `${percent}%` }}
+              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              style={{ backgroundColor: project.color }}
             />
           </div>
         </div>
@@ -325,6 +343,7 @@ export function ProjectDetailPage() {
           </div>
         )}
 
+        <LayoutGroup id={`project-${project.id}`}>
         <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           {/* Unsectioned tasks */}
           {unsectionedTasks.length > 0 && (
@@ -333,18 +352,20 @@ export function ProjectDetailPage() {
               strategy={verticalListSortingStrategy}
             >
               <div className="space-y-1.5">
-                {unsectionedTasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    task={task}
-                    onToggle={(t) =>
-                      toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
-                    }
-                    onSelect={setSelectedTask}
-                    onDelete={(t) => deleteTask.mutate(t.id)}
-                    sortable
-                  />
-                ))}
+                <AnimatePresence mode="popLayout">
+                  {unsectionedTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      onToggle={(t) =>
+                        toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
+                      }
+                      onSelect={setSelectedTask}
+                      onDelete={(t) => deleteTask.mutate(t.id)}
+                      sortable
+                    />
+                  ))}
+                </AnimatePresence>
               </div>
             </SortableContext>
           )}
@@ -378,7 +399,7 @@ export function ProjectDetailPage() {
                       title="Xóa phân mục"
                       aria-label={`Xóa phân mục ${section.name}`}
                       onClick={() => deleteSection.mutate(section.id)}
-                      className="rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-50 hover:text-[var(--status-danger)] cursor-pointer"
+                      className="rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -391,22 +412,24 @@ export function ProjectDetailPage() {
                     strategy={verticalListSortingStrategy}
                   >
                     <div className="space-y-1.5">
-                      {secTasks.map((task) => (
-                        <TaskItem
-                          key={task.id}
-                          task={task}
-                          onToggle={(t) =>
-                            toggleTask.mutate({
-                              id: t.id,
-                              isCompleted: !t.isCompleted,
-                              title: t.title,
-                            })
-                          }
-                          onSelect={setSelectedTask}
-                          onDelete={(t) => deleteTask.mutate(t.id)}
-                          sortable
-                        />
-                      ))}
+                      <AnimatePresence mode="popLayout">
+                        {secTasks.map((task) => (
+                          <TaskItem
+                            key={task.id}
+                            task={task}
+                            onToggle={(t) =>
+                              toggleTask.mutate({
+                                id: t.id,
+                                isCompleted: !t.isCompleted,
+                                title: t.title,
+                              })
+                            }
+                            onSelect={setSelectedTask}
+                            onDelete={(t) => deleteTask.mutate(t.id)}
+                            sortable
+                          />
+                        ))}
+                      </AnimatePresence>
                     </div>
                   </SortableContext>
                 ) : (
@@ -471,33 +494,50 @@ export function ProjectDetailPage() {
               onClick={() => setCompletedOpenOverride(!showCompleted)}
               className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              {showCompleted ? (
-                <ChevronDown className="h-4 w-4" />
-              ) : (
+              <motion.span
+                animate={{ rotate: showCompleted ? 90 : 0 }}
+                transition={{ duration: 0.16 }}
+                className="inline-flex"
+              >
                 <ChevronRight className="h-4 w-4" />
-              )}
+              </motion.span>
               <span>
                 Đã hoàn thành (<span className="font-mono-tabular">{completedTasks.length}</span>)
               </span>
             </button>
 
-            {showCompleted && (
-              <div className="space-y-1.5">
-                {completedTasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    task={task}
-                    onToggle={(t) =>
-                      toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
-                    }
-                    onSelect={setSelectedTask}
-                    onDelete={(t) => deleteTask.mutate(t.id)}
-                  />
-                ))}
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {showCompleted && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-1.5 pt-1">
+                    {completedTasks.map((task) => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        onToggle={(t) =>
+                          toggleTask.mutate({
+                            id: t.id,
+                            isCompleted: !t.isCompleted,
+                            title: t.title,
+                          })
+                        }
+                        onSelect={setSelectedTask}
+                        onDelete={(t) => deleteTask.mutate(t.id)}
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
         )}
+        </LayoutGroup>
       </div>
 
       <ProjectModal

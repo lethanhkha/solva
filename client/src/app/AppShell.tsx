@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
   CalendarDays,
@@ -61,19 +61,19 @@ function MiniProgressRing({
         stroke="var(--border-strong)"
         strokeWidth="2"
       />
-      {pct > 0 && (
-        <circle
-          cx="8"
-          cy="8"
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
-      )}
+      <motion.circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeDasharray={circumference}
+        initial={false}
+        animate={{ strokeDashoffset: dashOffset }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -186,6 +186,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           </button>
         </div>
 
+        <LayoutGroup id="sidebar-nav">
         <nav className="space-y-0.5" aria-label="Điều hướng chính">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -196,28 +197,39 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
                 onClick={() => setMobileMenuOpen(false)}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                    'relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
                     isActive
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                      ? 'text-[var(--accent-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                   )
                 }
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 stroke-[1.75]" />
-                  <span>{item.label}</span>
-                </span>
-                {item.count > 0 && (
-                  <span
-                    className={cn(
-                      'font-mono-tabular rounded px-1.5 py-0.5 text-[11px] leading-none',
-                      item.urgent
-                        ? 'bg-[var(--danger-soft)] text-[var(--status-danger)]'
-                        : 'text-[var(--text-muted)]',
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="sidebar-active-pill"
+                        transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                        className="absolute inset-0 rounded-md bg-[var(--accent-soft)]"
+                      />
                     )}
-                  >
-                    {item.count}
-                  </span>
+                    <span className="relative z-10 flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 stroke-[1.75]" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.count > 0 && (
+                      <span
+                        className={cn(
+                          'relative z-10 font-mono-tabular rounded px-1.5 py-0.5 text-[11px] leading-none',
+                          item.urgent
+                            ? 'bg-[var(--danger-soft)] text-[var(--status-danger)]'
+                            : 'text-[var(--text-muted)]',
+                        )}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </>
                 )}
               </NavLink>
             );
@@ -251,24 +263,35 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                      'relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
                       isActive
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                        ? 'text-[var(--accent-primary)]'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                     )
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <MiniProgressRing
-                      completed={p.completedTasks}
-                      total={p.totalTasks}
-                      color={p.color}
-                    />
-                    <span className="truncate">{p.name}</span>
-                  </span>
-                  <span className="font-mono-tabular shrink-0 text-[11px] text-[var(--text-muted)]">
-                    {p.completedTasks}/{p.totalTasks}
-                  </span>
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[var(--accent-soft)]"
+                        />
+                      )}
+                      <span className="relative z-10 flex min-w-0 items-center gap-2">
+                        <MiniProgressRing
+                          completed={p.completedTasks}
+                          total={p.totalTasks}
+                          color={p.color}
+                        />
+                        <span className="truncate">{p.name}</span>
+                      </span>
+                      <span className="relative z-10 font-mono-tabular shrink-0 text-[11px] text-[var(--text-muted)]">
+                        {p.completedTasks}/{p.totalTasks}
+                      </span>
+                    </>
+                  )}
                 </NavLink>
               ))}
             </div>
@@ -310,6 +333,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             </div>
           )}
         </div>
+        </LayoutGroup>
       </div>
 
       <div className="border-t border-[var(--border-subtle)] pt-3">
@@ -328,11 +352,31 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
               className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {resolvedTheme === 'dark' ? (
+                  <motion.span
+                    key="sun"
+                    initial={{ rotate: -60, opacity: 0, scale: 0.75 }}
+                    animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                    exit={{ rotate: 60, opacity: 0, scale: 0.75 }}
+                    transition={{ duration: 0.16 }}
+                    className="inline-flex"
+                  >
+                    <Sun className="h-4 w-4" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="moon"
+                    initial={{ rotate: 60, opacity: 0, scale: 0.75 }}
+                    animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                    exit={{ rotate: -60, opacity: 0, scale: 0.75 }}
+                    transition={{ duration: 0.16 }}
+                    className="inline-flex"
+                  >
+                    <Moon className="h-4 w-4" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
             <button
               type="button"

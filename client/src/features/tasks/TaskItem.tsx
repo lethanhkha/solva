@@ -1,8 +1,9 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { ProjectDto, TaskDto } from '@solva/shared';
-import { motion } from 'motion/react';
-import { Check, GripVertical, RotateCcw, Trash2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { GripVertical, RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
 
@@ -41,17 +42,54 @@ export function TaskItem({
     disabled: !sortable,
   });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const [completing, setCompleting] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setCompleting(false);
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, [task.isCompleted]);
+
+  const style = isDragging
+    ? {
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }
+    : undefined;
 
   const dueInfo = formatDueDateLabel(task.dueDate);
+  const visuallyDone = task.isCompleted || completing;
+
+  const handleCheckboxClick = () => {
+    if (task.isCompleted) {
+      onToggle(task);
+      return;
+    }
+    if (completing) return;
+    setCompleting(true);
+    // Let the checkmark draw & left-to-right strikethrough play before FLIP-flying the row
+    timerRef.current = window.setTimeout(() => {
+      onToggle(task);
+    }, 340);
+  };
 
   return (
-    <div
+    <motion.div
       ref={setNodeRef}
       style={style}
+      layout={!isDragging}
+      layoutId={isDragging ? undefined : `task-row-${task.id}`}
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 6, transition: { duration: 0.16 } }}
+      transition={{
+        layout: { duration: 0.34, ease: [0.16, 1, 0.3, 1] },
+        opacity: { duration: 0.18 },
+      }}
       className={cn(
         'group flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
         isDragging && 'z-20 opacity-85 shadow-[var(--shadow-float)]',
@@ -72,17 +110,42 @@ export function TaskItem({
 
         <motion.button
           type="button"
-          whileTap={{ scale: 0.85 }}
+          whileTap={{ scale: 0.84 }}
           aria-label={task.isCompleted ? `Khôi phục ${task.title}` : `Hoàn thành ${task.title}`}
-          onClick={() => onToggle(task)}
+          onClick={handleCheckboxClick}
           className={cn(
-            'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors cursor-pointer',
-            task.isCompleted
+            'relative mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-200 cursor-pointer',
+            visuallyDone
               ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
               : PRIORITY_BORDER[task.priority] ?? PRIORITY_BORDER[4],
           )}
         >
-          {task.isCompleted && <Check className="h-3 w-3 stroke-[2.5]" />}
+          <AnimatePresence>
+            {completing && (
+              <motion.span
+                initial={{ scale: 1, opacity: 0.55 }}
+                animate={{ scale: 1.85, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.38, ease: 'easeOut' }}
+                className="pointer-events-none absolute inset-0 rounded-full border border-[var(--accent-primary)]"
+              />
+            )}
+          </AnimatePresence>
+
+          {visuallyDone && (
+            <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" aria-hidden="true">
+              <motion.path
+                d="M2.5 6.2L5 8.7L9.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={completing ? { pathLength: 0 } : { pathLength: 1 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              />
+            </svg>
+          )}
         </motion.button>
 
         <button
@@ -90,23 +153,33 @@ export function TaskItem({
           onClick={() => onSelect(task)}
           className="min-w-0 flex-1 text-left cursor-pointer"
         >
-          <p
-            className={cn(
-              'text-[14px] font-medium leading-5 break-words',
-              task.isCompleted
-                ? 'text-[var(--text-muted)] line-through'
-                : 'text-[var(--text-primary)]',
+          <span className="relative inline-block max-w-full align-top">
+            <span
+              className={cn(
+                'block text-[14px] font-medium leading-5 break-words transition-colors duration-300',
+                visuallyDone ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]',
+              )}
+            >
+              {task.title}
+            </span>
+            {visuallyDone && (
+              <motion.span
+                aria-hidden="true"
+                initial={completing ? { scaleX: 0 } : { scaleX: 1 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 0.26, delay: completing ? 0.06 : 0, ease: [0.16, 1, 0.3, 1] }}
+                className="pointer-events-none absolute left-0 right-0 top-[10px] h-[1.5px] origin-left bg-[var(--text-muted)]"
+              />
             )}
-          >
-            {task.title}
-          </p>
+          </span>
+
           {task.description && (
             <p className="mt-0.5 truncate text-[12px] text-[var(--text-muted)]">
               {task.description}
             </p>
           )}
 
-          {/* Mobile metadata row (project pill + due date) */}
+          {/* Mobile metadata row */}
           {(project || dueInfo) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
               {project && (
@@ -187,6 +260,6 @@ export function TaskItem({
           </button>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
