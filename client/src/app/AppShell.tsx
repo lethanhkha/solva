@@ -10,13 +10,15 @@ import {
   LogOut,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Sparkles,
   Sun,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
 import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
@@ -88,8 +90,38 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('solva_sidebar_open') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+
+  const toggleDesktopSidebar = () => {
+    setDesktopSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('solva_sidebar_open', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        toggleDesktopSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const todayIso = getTodayIsoDate();
   const overdueCount = useMemo(
@@ -130,14 +162,25 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               Solva
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-label="Đóng menu"
-            className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] lg:hidden"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleDesktopSidebar}
+              aria-label="Thu gọn thanh bên"
+              title="Thu gọn thanh bên (Ctrl+\)"
+              className="hidden rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer lg:inline-flex"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Đóng menu"
+              className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] lg:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="space-y-1.5">
@@ -395,9 +438,39 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <aside className="hidden w-[260px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] lg:block">
-        {sidebarContent}
-      </aside>
+      <motion.aside
+        initial={false}
+        animate={{
+          width: desktopSidebarOpen ? 260 : 0,
+          opacity: desktopSidebarOpen ? 1 : 0,
+        }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        aria-hidden={!desktopSidebarOpen}
+        className={cn(
+          'hidden shrink-0 overflow-hidden bg-[var(--bg-sidebar)] lg:block',
+          desktopSidebarOpen && 'border-r border-[var(--border-subtle)]',
+        )}
+      >
+        <div className="h-full w-[260px]">{sidebarContent}</div>
+      </motion.aside>
+
+      <AnimatePresence>
+        {!desktopSidebarOpen && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ duration: 0.16 }}
+            onClick={toggleDesktopSidebar}
+            aria-label="Mở thanh bên"
+            title="Mở thanh bên (Ctrl+\)"
+            className="fixed left-4 top-4 z-30 hidden h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer lg:inline-flex"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {mobileMenuOpen && (
