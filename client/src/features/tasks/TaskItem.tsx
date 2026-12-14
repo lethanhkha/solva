@@ -1,6 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { ProjectDto, TaskDto } from '@solva/shared';
+import { motion } from 'motion/react';
 import { Check, GripVertical, RotateCcw, Trash2 } from 'lucide-react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
@@ -15,9 +16,9 @@ interface TaskItemProps {
 }
 
 const PRIORITY_BORDER: Record<number, string> = {
-  1: 'border-[#DC2626] hover:bg-red-50',
-  2: 'border-[#D97706] hover:bg-amber-50',
-  3: 'border-[#2563EB] hover:bg-blue-50',
+  1: 'border-[#DC2626] hover:bg-[var(--danger-soft)]',
+  2: 'border-[#D97706] hover:bg-[var(--warning-soft)]',
+  3: 'border-[#2563EB] hover:bg-[var(--accent-soft)]',
   4: 'border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
 };
 
@@ -52,8 +53,8 @@ export function TaskItem({
       ref={setNodeRef}
       style={style}
       className={cn(
-        'group flex items-start justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
-        isDragging && 'z-20 opacity-85 shadow-[0_4px_12px_rgba(24,24,27,0.08)]',
+        'group flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
+        isDragging && 'z-20 opacity-85 shadow-[var(--shadow-float)]',
       )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -69,8 +70,9 @@ export function TaskItem({
           </button>
         )}
 
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.85 }}
           aria-label={task.isCompleted ? `Khôi phục ${task.title}` : `Hoàn thành ${task.title}`}
           onClick={() => onToggle(task)}
           className={cn(
@@ -81,7 +83,7 @@ export function TaskItem({
           )}
         >
           {task.isCompleted && <Check className="h-3 w-3 stroke-[2.5]" />}
-        </button>
+        </motion.button>
 
         <button
           type="button"
@@ -103,9 +105,35 @@ export function TaskItem({
               {task.description}
             </p>
           )}
+
+          {/* Mobile metadata row (project pill + due date) */}
+          {(project || dueInfo) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
+              {project && (
+                <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: project.color }}
+                  />
+                  <span className="max-w-[120px] truncate">{project.name}</span>
+                </span>
+              )}
+              {dueInfo && (
+                <span
+                  className={cn(
+                    'font-mono-tabular text-[11px] font-medium',
+                    dueInfo.isOverdue ? 'text-[var(--status-danger)]' : 'text-[var(--text-muted)]',
+                  )}
+                >
+                  {dueInfo.text}
+                </span>
+              )}
+            </div>
+          )}
         </button>
       </div>
 
+      {/* Desktop metadata & actions */}
       <div className="flex shrink-0 items-center gap-2 pt-0.5">
         {project && (
           <span className="hidden items-center gap-1.5 rounded bg-[var(--bg-sidebar)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] sm:inline-flex">
@@ -120,7 +148,7 @@ export function TaskItem({
         {dueInfo && (
           <span
             className={cn(
-              'font-mono-tabular text-[11px] font-medium',
+              'hidden font-mono-tabular text-[11px] font-medium sm:inline',
               dueInfo.isOverdue ? 'text-[var(--status-danger)]' : 'text-[var(--text-muted)]',
             )}
           >
@@ -153,7 +181,7 @@ export function TaskItem({
             onClick={() => onDelete(task)}
             title="Xóa"
             aria-label={`Xóa ${task.title}`}
-            className="rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-50 hover:text-[var(--status-danger)] cursor-pointer"
+            className="rounded p-1 text-[var(--text-muted)] opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>

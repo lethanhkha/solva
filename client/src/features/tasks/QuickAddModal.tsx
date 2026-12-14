@@ -175,7 +175,7 @@ export function QuickAddModal() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">
+          <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]">
             {errorMsg}
           </div>
         )}

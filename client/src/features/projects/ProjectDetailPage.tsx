@@ -18,6 +18,8 @@ import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
+import { cn } from '../../lib/cn.js';
+import { InlineQuickAdd } from '../tasks/InlineQuickAdd.js';
 import { TaskItem } from '../tasks/TaskItem.js';
 import { useTaskMutations, useTasks } from '../tasks/useTasks.js';
 import { DeleteProjectModal } from './DeleteProjectModal.js';
@@ -201,22 +203,27 @@ export function ProjectDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <select
+              <div
+                role="group"
                 aria-label="Lọc theo mức độ ưu tiên"
-                value={priorityFilter}
-                onChange={(e) =>
-                  setPriorityFilter(
-                    e.target.value === 'all' ? 'all' : (Number(e.target.value) as TaskPriority),
-                  )
-                }
-                className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-secondary)]"
+                className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
-                <option value="all">Ưu tiên: Tất cả</option>
-                <option value={1}>P1 — Cao</option>
-                <option value={2}>P2 — Trung bình</option>
-                <option value={3}>P3 — Thấp</option>
-                <option value={4}>P4 — Không ưu tiên</option>
-              </select>
+                {(['all', 1, 2, 3] as const).map((val) => (
+                  <button
+                    key={String(val)}
+                    type="button"
+                    onClick={() => setPriorityFilter(val)}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      priorityFilter === val
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                    )}
+                  >
+                    {val === 'all' ? 'Tất cả' : `P${val}`}
+                  </button>
+                ))}
+              </div>
 
               <Button
                 type="button"
@@ -274,7 +281,7 @@ export function ProjectDetailPage() {
         </div>
 
         {isError && (
-          <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger-text)]">
             <span className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4" />
               Không thể tải công việc của dự án.
@@ -412,8 +419,12 @@ export function ProjectDetailPage() {
           })}
         </DndContext>
 
-        {/* Add Section inline */}
-        <div className="pt-2">
+        {/* Add Section inline & Quick Add */}
+        <div className="space-y-3 pt-2">
+          <InlineQuickAdd
+            projectId={project.id}
+            placeholder={`Thêm việc vào ${project.name}...`}
+          />
           {addingSection ? (
             <form onSubmit={handleCreateSection} className="flex items-center gap-2">
               <input

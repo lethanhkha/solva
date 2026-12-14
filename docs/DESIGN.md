@@ -1,6 +1,6 @@
 # Design System: Solva
 
-> **Trạng thái:** Đã chốt (Gate 3)  
+> **Trạng thái:** Đã nâng cấp v2.0 (Light + Dark Mode, Cobalt Blue)  
 > **Stitch Project ID:** `5120246360191172162`  
 > **Stitch Design System ID:** `assets/f26a6e98bd974a77a3ff360ee0d03ae2`  
 > **Stitch Reference Screen:** `f9a9dc07f40245e3aef78e61828a7b88` (*Solva — Hôm nay (Today View)*)
@@ -9,7 +9,7 @@
 
 ## 1. Visual Theme & Atmosphere
 
-Solva mang tinh thần **Tối giản tĩnh lặng (Calm Minimalism)** — lấy cảm hứng từ độ gọn gàng của **Things 3** kết hợp tốc độ thao tác bàn phím của **Linear**. Giao diện sử dụng **Light Mode** duy nhất với nền giấy trắng ấm (`#FAFAFA`), phân tách bề mặt bằng độ tương phản tông nhẹ và đường viền mảnh `1px` (`#E7E5E4`), tuyệt đối loại bỏ nhiễu thị giác để người dùng tập trung hoàn toàn vào việc cần làm và tiến độ dự án.
+Solva mang tinh thần **Tối giản tĩnh lặng (Calm Minimalism)** — lấy cảm hứng từ độ gọn gàng của **Things 3** kết hợp tốc độ thao tác bàn phím của **Linear**. Phiên bản **v2.0** hỗ trợ đồng bộ **Warm Paper Light** (`#FAFAFA` / `#FFFFFF`) và **Crisp Graphite Dark** (`#0F1115` / `#161920`), giữ 1 màu nhấn Cobalt Blue (`#2563EB` / `#3B82F6`), phân tách lớp bằng tông nền + viền `1px`, chuyển động mượt `160–200ms` (`motion/react`), Right Slide-over Inspector, Inline Quick Add và Mobile Floating Quick Bar.
 
 ---
 

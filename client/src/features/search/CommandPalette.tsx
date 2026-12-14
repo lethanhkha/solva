@@ -1,6 +1,7 @@
 import type { SearchResultDto } from '@solva/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
+import { AnimatePresence, motion } from 'motion/react';
 import { CalendarDays, CalendarRange, CheckCircle2, Folder, Inbox, Plus, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -33,19 +34,27 @@ export function CommandPalette() {
       apiRequest<SearchResultDto>(`/search?q=${encodeURIComponent(query.trim())}`),
   });
 
-  if (!commandPaletteOpen) return null;
-
   const close = () => setCommandPaletteOpen(false);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-4 pt-[15vh]"
-      onClick={close}
-    >
-      <div
-        className="w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_4px_12px_rgba(24,24,27,0.08)]"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {commandPaletteOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--bg-overlay)] px-4 pt-[15vh]"
+          onClick={close}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.98, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.98, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-float)]"
+            onClick={(e) => e.stopPropagation()}
+          >
         <Command label="Tìm kiếm & điều hướng nhanh" shouldFilter={false}>
           <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2.5">
             <Search className="h-4 w-4 text-[var(--text-muted)]" />
@@ -184,7 +193,9 @@ export function CommandPalette() {
             </Command.Group>
           </Command.List>
         </Command>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

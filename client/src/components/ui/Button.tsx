@@ -24,7 +24,7 @@ export function Button({
           'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]',
         variant === 'ghost' &&
           'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-        variant === 'danger' && 'bg-[var(--status-danger)] text-white hover:bg-red-700',
+        variant === 'danger' && 'bg-[var(--status-danger)] text-white hover:opacity-90',
         className,
       )}
       {...props}

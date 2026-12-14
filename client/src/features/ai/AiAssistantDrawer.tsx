@@ -8,6 +8,7 @@ import {
   type TaskPriority,
 } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'motion/react';
 import { Check, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -122,8 +123,6 @@ export function AiAssistantDrawer() {
     return Array.from(names);
   }, [selectedTasks]);
 
-  if (!aiDrawerOpen) return null;
-
   const handleSend = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -151,17 +150,27 @@ export function AiAssistantDrawer() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/25"
-      onClick={() => setAiDrawerOpen(false)}
-    >
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Trợ lý ghi chú AI"
-        className="flex h-full w-full max-w-[480px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_4px_20px_rgba(24,24,27,0.12)]"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {aiDrawerOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 flex justify-end bg-[var(--bg-overlay)]"
+          onClick={() => setAiDrawerOpen(false)}
+        >
+          <motion.aside
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Trợ lý ghi chú AI"
+            className="flex h-full w-full max-w-[480px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-drawer)]"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
           <div className="flex items-center gap-2">
@@ -188,7 +197,7 @@ export function AiAssistantDrawer() {
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto bg-[var(--bg-canvas)] p-4">
           {statusQuery.data && !statusQuery.data.enabled && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+            <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-[13px] text-[var(--warning-text)]">
               Máy chủ chưa cấu hình <code className="font-mono-tabular">AI_API_KEY</code>. Vui lòng
               thêm khóa API miễn phí (Cerebras / Gemini / Groq) vào tệp{' '}
               <code className="font-mono-tabular">.env</code>.
@@ -246,7 +255,7 @@ export function AiAssistantDrawer() {
           )}
 
           {errorMsg && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">
+            <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]">
               {errorMsg}
             </div>
           )}
@@ -270,7 +279,7 @@ export function AiAssistantDrawer() {
               </div>
 
               {newProjectNames.length > 0 && (
-                <div className="rounded-lg border border-blue-200 bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent-primary)]">
+                <div className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent-primary)]">
                   Sẽ tự động tạo {newProjectNames.length} dự án mới:{' '}
                   <strong>{newProjectNames.join(', ')}</strong>
                 </div>
@@ -303,7 +312,7 @@ export function AiAssistantDrawer() {
                             'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer',
                             task.selected
                               ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
-                              : 'border-[var(--border-strong)] bg-white',
+                              : 'border-[var(--border-strong)] bg-[var(--bg-surface)]',
                           )}
                         >
                           {task.selected && <Check className="h-3 w-3 stroke-[2.5]" />}
@@ -330,7 +339,7 @@ export function AiAssistantDrawer() {
                               className={cn(
                                 'shrink-0 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer',
                                 task.isCompleted
-                                  ? 'bg-emerald-50 text-[var(--status-success)] border border-emerald-200'
+                                  ? 'bg-[var(--success-soft)] text-[var(--status-success)] border border-[var(--success-border)]'
                                   : 'bg-[var(--bg-sidebar)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
                               )}
                             >
@@ -453,7 +462,9 @@ export function AiAssistantDrawer() {
             </Button>
           </div>
         </form>
-      </aside>
-    </div>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

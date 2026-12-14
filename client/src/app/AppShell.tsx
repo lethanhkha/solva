@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   CalendarDays,
@@ -8,12 +9,14 @@ import {
   Inbox,
   LogOut,
   Menu,
+  Moon,
   Plus,
   Search,
   Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
 import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
@@ -22,8 +25,11 @@ import { ProjectModal } from '../features/projects/ProjectModal.js';
 import { useProjects } from '../features/projects/useProjects.js';
 import { CommandPalette } from '../features/search/CommandPalette.js';
 import { QuickAddModal } from '../features/tasks/QuickAddModal.js';
-import { TaskDetailModal } from '../features/tasks/TaskDetailModal.js';
+import { TaskInspectorPanel } from '../features/tasks/TaskInspectorPanel.js';
+import { useTasks } from '../features/tasks/useTasks.js';
 import { cn } from '../lib/cn.js';
+import { getTodayIsoDate } from '../lib/dateUtils.js';
+import { useTheme } from '../lib/theme.js';
 import { useWorkspace } from './WorkspaceContext.js';
 
 interface AppShellProps {
@@ -31,25 +37,81 @@ interface AppShellProps {
   pageTitle?: string;
 }
 
-const navItems = [
-  { to: '/inbox', label: 'Inbox', icon: Inbox },
-  { to: '/today', label: 'Hôm nay', icon: CalendarDays },
-  { to: '/upcoming', label: 'Sắp tới', icon: CalendarRange },
-  { to: '/completed', label: 'Đã hoàn thành', icon: CheckCircle2 },
-];
+function MiniProgressRing({
+  completed,
+  total,
+  color,
+}: {
+  completed: number;
+  total: number;
+  color: string;
+}) {
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
+  const pct = total > 0 ? Math.min(1, completed / total) : 0;
+  const dashOffset = circumference * (1 - pct);
+
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0 -rotate-90" aria-hidden="true">
+      <circle
+        cx="8"
+        cy="8"
+        r={radius}
+        fill="none"
+        stroke="var(--border-strong)"
+        strokeWidth="2"
+      />
+      {pct > 0 && (
+        <circle
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth="2"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+}
 
 export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const { user, logoutMutation } = useAuth();
   const { openQuickAdd, setCommandPaletteOpen, setAiDrawerOpen } = useWorkspace();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const { data: allProjects = [] } = useProjects(true);
+  const { data: inboxTasks = [] } = useTasks('inbox');
+  const { data: todayTasks = [] } = useTasks('today');
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
 
+  const todayIso = getTodayIsoDate();
+  const overdueCount = useMemo(
+    () => todayTasks.filter((t) => t.dueDate && t.dueDate < todayIso).length,
+    [todayTasks, todayIso],
+  );
+
   const activeProjects = allProjects.filter((p) => !p.isArchived);
   const archivedProjects = allProjects.filter((p) => p.isArchived);
+
+  const navItems = [
+    { to: '/inbox', label: 'Inbox', icon: Inbox, count: inboxTasks.length, urgent: false },
+    {
+      to: '/today',
+      label: 'Hôm nay',
+      icon: CalendarDays,
+      count: todayTasks.length,
+      urgent: overdueCount > 0,
+    },
+    { to: '/upcoming', label: 'Sắp tới', icon: CalendarRange, count: 0, urgent: false },
+    { to: '/completed', label: 'Đã hoàn thành', icon: CheckCircle2, count: 0, urgent: false },
+  ];
 
   const handleLogout = async () => {
     await logoutMutation.mutateAsync();
@@ -78,7 +140,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           </button>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <Button
             variant="primary"
             className="w-full justify-between"
@@ -92,7 +154,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               <Plus className="h-4 w-4" />
               Thêm việc
             </span>
-            <span className="kbd-badge !border-blue-400/40 !bg-blue-700/60 !text-white">Q</span>
+            <span className="kbd-badge !border-white/25 !bg-black/15 !text-white">Q</span>
           </Button>
           <button
             type="button"
@@ -134,15 +196,29 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
                 onClick={() => setMobileMenuOpen(false)}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                    'flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
                     isActive
                       ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                   )
                 }
               >
-                <Icon className="h-4 w-4 stroke-[1.75]" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5">
+                  <Icon className="h-4 w-4 stroke-[1.75]" />
+                  <span>{item.label}</span>
+                </span>
+                {item.count > 0 && (
+                  <span
+                    className={cn(
+                      'font-mono-tabular rounded px-1.5 py-0.5 text-[11px] leading-none',
+                      item.urgent
+                        ? 'bg-[var(--danger-soft)] text-[var(--status-danger)]'
+                        : 'text-[var(--text-muted)]',
+                    )}
+                  >
+                    {item.count}
+                  </span>
+                )}
               </NavLink>
             );
           })}
@@ -183,9 +259,10 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: p.color }}
+                    <MiniProgressRing
+                      completed={p.completedTasks}
+                      total={p.totalTasks}
+                      color={p.color}
                     />
                     <span className="truncate">{p.name}</span>
                   </span>
@@ -243,15 +320,30 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             </p>
             <p className="truncate text-[11px] text-[var(--text-muted)]">{user?.email}</p>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Đăng xuất"
-            aria-label="Đăng xuất"
-            className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -263,18 +355,32 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         {sidebarContent}
       </aside>
 
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/25"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-50 w-[260px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-40 flex lg:hidden"
+          >
+            <div
+              className="fixed inset-0 bg-[var(--bg-overlay)]"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-50 w-[260px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]"
+            >
+              {sidebarContent}
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 lg:hidden">
@@ -292,11 +398,15 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setAiDrawerOpen(true)}
-              aria-label="Ghi chú AI"
+              onClick={toggleTheme}
+              aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
               className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
-              <Sparkles className="h-4 w-4 text-[var(--accent-primary)]" />
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
             </button>
             <button
               type="button"
@@ -306,20 +416,34 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             >
               <Search className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => openQuickAdd({})}
-              aria-label="Thêm việc nhanh"
-              className="rounded-md p-1.5 text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[760px] flex-1 px-4 py-6 lg:px-6 lg:py-8">
+        <main className="mx-auto w-full max-w-[760px] flex-1 px-4 pb-24 pt-6 lg:px-6 lg:py-8">
           {children}
         </main>
+      </div>
+
+      {/* Mobile Floating Bottom Quick Bar */}
+      <div className="fixed bottom-3 left-4 right-4 z-30 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-float)] lg:hidden">
+        <Button
+          type="button"
+          variant="primary"
+          className="flex-1"
+          onClick={() => openQuickAdd({})}
+        >
+          <Plus className="h-4 w-4" />
+          Thêm việc
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => setAiDrawerOpen(true)}
+        >
+          <Sparkles className="h-4 w-4 text-[var(--accent-primary)]" />
+          Ghi chú AI
+        </Button>
       </div>
 
       <ProjectModal
@@ -328,7 +452,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         onCreated={(p) => navigate(`/projects/${p.id}`)}
       />
       <QuickAddModal />
-      <TaskDetailModal />
+      <TaskInspectorPanel />
       <CommandPalette />
       <AiAssistantDrawer />
     </div>

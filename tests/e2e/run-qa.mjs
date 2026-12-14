@@ -112,7 +112,7 @@ async function run() {
     await quickAddDialog.getByPlaceholder('Tên công việc cần làm...').fill('Hoàn thiện UI Solva');
     await quickAddDialog.getByRole('button', { name: 'Hôm nay', exact: true }).click();
     await quickAddDialog.getByRole('button', { name: 'Thêm việc', exact: true }).click();
-    await page.getByText('Hoàn thiện UI Solva').waitFor({ state: 'visible' });
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
 
     await page.keyboard.press('q');
     await quickAddDialog.waitFor({ state: 'visible' });
@@ -135,14 +135,27 @@ async function run() {
     await page.getByText('0/2 việc hoàn thành · 0%').waitFor({ state: 'visible' });
     console.log('[QA] TC-11 PASS: Optimistic complete + Undo toast');
 
-    // Navigate to Today view & screenshot
+    // Navigate to Today view & screenshot Light + Dark
     await page.getByRole('link', { name: 'Hôm nay' }).click();
     await page.waitForURL('**/today');
-    await page.getByText('Hoàn thiện UI Solva').waitFor({ state: 'visible' });
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
     await page.screenshot({
-      path: path.join(scratchDir, 'qa-desktop-today.png'),
+      path: path.join(scratchDir, 'qa-desktop-today-light.png'),
       fullPage: true,
     });
+
+    // Toggle Dark Mode & screenshot
+    await page.getByRole('button', { name: 'Chuyển sang giao diện Tối' }).click();
+    await page.waitForTimeout(220);
+    const themeAttr = await page.locator('html').getAttribute('data-theme');
+    assert.equal(themeAttr, 'dark');
+    await page.screenshot({
+      path: path.join(scratchDir, 'qa-desktop-today-dark.png'),
+      fullPage: true,
+    });
+    // Switch back to Light for mobile shot or keep dark — test Light on mobile
+    await page.getByRole('button', { name: 'Chuyển sang giao diện Sáng' }).click();
+    await page.waitForTimeout(200);
 
     // TC-16: Command Palette Cmd/Ctrl + K
     await page.keyboard.press('Control+k');
@@ -159,7 +172,7 @@ async function run() {
     );
     assert.equal(hasHorizontalOverflow, false, 'Mobile viewport has horizontal overflow');
     await page.screenshot({
-      path: path.join(scratchDir, 'qa-mobile-today.png'),
+      path: path.join(scratchDir, 'qa-mobile-today-v2.png'),
       fullPage: true,
     });
     await page.getByRole('button', { name: 'Mở menu' }).click();

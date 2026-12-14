@@ -7,8 +7,10 @@ import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
+import { cn } from '../../lib/cn.js';
 import { formatTodayHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
 import { useProjects } from '../projects/useProjects.js';
+import { InlineQuickAdd } from './InlineQuickAdd.js';
 import { TaskItem } from './TaskItem.js';
 import { useTaskMutations, useTasks } from './useTasks.js';
 
@@ -23,7 +25,7 @@ const VIEW_META: Record<
   today: {
     title: 'Hôm nay',
     emptyTitle: 'Hôm nay bạn đã rảnh tay!',
-    emptyDesc: 'Chưa có công việc nào đến hạn hôm nay. Thêm việc mới để bắt đầu ngày hiệu quả.',
+    emptyDesc: 'Nhấn Q để thêm việc nhanh hoặc A để dùng trợ lý Ghi chú AI.',
   },
   inbox: {
     title: 'Inbox',
@@ -41,6 +43,13 @@ const VIEW_META: Record<
     emptyDesc: 'Các công việc bạn đánh dấu xong sẽ được lưu lại tại đây để dễ dàng tra cứu.',
   },
 };
+
+const PRIORITY_FILTERS: Array<{ value: TaskPriority | 'all'; label: string }> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 1, label: 'P1' },
+  { value: 2, label: 'P2' },
+  { value: 3, label: 'P3' },
+];
 
 export function SmartViewPage({ view }: SmartViewPageProps) {
   const { openQuickAdd, setSelectedTask, showToast } = useWorkspace();
@@ -135,24 +144,29 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {view !== 'completed' && (
-              <select
+              <div
+                role="group"
                 aria-label="Lọc theo mức độ ưu tiên"
-                value={priorityFilter}
-                onChange={(e) =>
-                  setPriorityFilter(
-                    e.target.value === 'all' ? 'all' : (Number(e.target.value) as TaskPriority),
-                  )
-                }
-                className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
-                <option value="all">Ưu tiên: Tất cả</option>
-                <option value={1}>P1 — Cao</option>
-                <option value={2}>P2 — Trung bình</option>
-                <option value={3}>P3 — Thấp</option>
-                <option value={4}>P4 — Không ưu tiên</option>
-              </select>
+                {PRIORITY_FILTERS.map((f) => (
+                  <button
+                    key={String(f.value)}
+                    type="button"
+                    onClick={() => setPriorityFilter(f.value)}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      priorityFilter === f.value
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {view !== 'completed' && (
@@ -160,6 +174,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                 type="button"
                 variant="primary"
                 size="sm"
+                className="hidden lg:inline-flex"
                 onClick={() =>
                   openQuickAdd(view === 'today' ? { dueDate: getTodayIsoDate() } : {})
                 }
@@ -174,7 +189,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
         {isLoading && <TaskListSkeleton rows={4} />}
 
         {isError && (
-          <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger-text)]">
             <span className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
               Không thể tải danh sách công việc. Vui lòng kiểm tra kết nối.
@@ -318,6 +333,13 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
               />
             ))}
           </div>
+        )}
+
+        {!isLoading && !isError && (view === 'today' || view === 'inbox') && filteredTasks.length > 0 && (
+          <InlineQuickAdd
+            defaultDueDate={view === 'today' ? getTodayIsoDate() : null}
+            placeholder={view === 'today' ? 'Thêm việc cho hôm nay...' : 'Thêm nhanh vào Inbox...'}
+          />
         )}
       </div>
     </AppShell>
