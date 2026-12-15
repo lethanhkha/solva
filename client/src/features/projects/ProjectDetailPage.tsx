@@ -458,6 +458,13 @@ export function ProjectDetailPage() {
                 placeholder="Tên phân mục (ví dụ: Đang làm, Kiểm thử)..."
                 value={newSectionName}
                 onChange={(e) => setNewSectionName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setAddingSection(false);
+                    setNewSectionName('');
+                  }
+                }}
                 className="h-8 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] focus:border-[var(--accent-primary)] focus:outline-none"
               />
               <Button type="submit" size="sm" variant="primary" disabled={createSection.isPending}>

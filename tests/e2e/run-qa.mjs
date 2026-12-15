@@ -182,6 +182,10 @@ async function run() {
     await inlineSubInput.fill('Việc con 1');
     await inlineSubInput.press('Enter');
     await page.getByText('Việc con 1', { exact: true }).waitFor({ state: 'visible' });
+    const focusedPlaceholder = await page.evaluate(() =>
+      document.activeElement?.getAttribute('placeholder'),
+    );
+    assert.equal(focusedPlaceholder, 'Thêm việc con... (Enter để lưu)');
     await inlineSubInput.fill('Việc con 2');
     await inlineSubInput.press('Enter');
     await page.getByText('Việc con 2', { exact: true }).waitFor({ state: 'visible' });

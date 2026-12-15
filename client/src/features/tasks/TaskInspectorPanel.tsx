@@ -190,7 +190,16 @@ export function TaskInspectorPanel() {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="flex flex-1 flex-col justify-between overflow-y-auto p-4">
+            <form
+              onSubmit={handleSave}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.requestSubmit();
+                }
+              }}
+              className="flex flex-1 flex-col justify-between overflow-y-auto p-4"
+            >
               <div className="space-y-4">
                 <input
                   type="text"

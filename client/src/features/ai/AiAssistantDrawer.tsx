@@ -45,6 +45,7 @@ export function AiAssistantDrawer() {
   const [proposedTasks, setProposedTasks] = useState<EditableProposedTask[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ['ai', 'status'],
@@ -78,6 +79,7 @@ export function AiAssistantDrawer() {
       );
       setProposedTasks(res.tasks.map((t) => ({ ...t, selected: true })));
       setInput('');
+      requestAnimationFrame(() => promptInputRef.current?.focus());
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể phân tích ghi chú.');
@@ -88,6 +90,12 @@ export function AiAssistantDrawer() {
     if (!aiDrawerOpen) return;
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [aiDrawerOpen, history.length, proposedTasks.length, parseMutation.isPending]);
+
+  useEffect(() => {
+    if (!aiDrawerOpen) return;
+    const id = requestAnimationFrame(() => promptInputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [aiDrawerOpen]);
 
   const batchCreateMutation = useMutation({
     mutationFn: (tasks: AiProposedTaskDto[]) =>
@@ -531,6 +539,7 @@ export function AiAssistantDrawer() {
               >
                 <div className="flex items-end gap-2">
                   <textarea
+                    ref={promptInputRef}
                     rows={2}
                     autoFocus
                     placeholder="Nhắn ghi chú (Enter gửi, Shift+Enter xuống dòng)..."

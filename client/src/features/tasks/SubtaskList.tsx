@@ -3,7 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { createTaskSchema, type TaskDto } from '@solva/shared';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
@@ -154,8 +154,18 @@ export function SubtaskList({
   const { createTask, toggleTask, deleteTaskWithUndo, reorderTask } = useTaskMutations();
   const [title, setTitle] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!autoFocusInput) return;
+    const id = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [autoFocusInput]);
 
   const submitSubtask = async () => {
+    if (createTask.isPending) return;
     setErrorMsg(null);
     const parsed = createTaskSchema.safeParse({
       title,
@@ -165,14 +175,17 @@ export function SubtaskList({
     });
     if (!parsed.success) {
       setErrorMsg(parsed.error.issues[0]?.message ?? 'Vui lòng nhập tên việc con.');
+      requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
 
     try {
       await createTask.mutateAsync(parsed.data);
       setTitle('');
+      requestAnimationFrame(() => inputRef.current?.focus());
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể thêm việc con.');
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
@@ -244,6 +257,7 @@ export function SubtaskList({
       <div className="flex items-center gap-1.5 pt-1">
         <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
         <input
+          ref={inputRef}
           type="text"
           autoFocus={autoFocusInput}
           value={title}
@@ -252,10 +266,15 @@ export function SubtaskList({
             if (e.key === 'Enter') {
               e.preventDefault();
               void submitSubtask();
+            } else if (e.key === 'Escape' && title.length > 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              setTitle('');
+              setErrorMsg(null);
             }
           }}
           placeholder="Thêm việc con... (Enter để lưu)"
-          disabled={createTask.isPending}
+          readOnly={createTask.isPending}
           className="h-7 flex-1 rounded bg-transparent px-1 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-canvas)] focus:outline-none"
         />
         {title.trim().length > 0 && (

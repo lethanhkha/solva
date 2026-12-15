@@ -1,6 +1,6 @@
 import { createTaskSchema, type TaskPriority } from '@solva/shared';
 import { Plus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/ui/Button.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
@@ -25,6 +25,13 @@ export function InlineQuickAdd({
   const [dueDate, setDueDate] = useState(defaultDueDate ?? '');
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
 
   if (!open) {
     return (
@@ -61,8 +68,10 @@ export function InlineQuickAdd({
     try {
       await createTask.mutateAsync(parsed.data);
       setTitle('');
+      requestAnimationFrame(() => inputRef.current?.focus());
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể thêm công việc.');
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
@@ -72,6 +81,7 @@ export function InlineQuickAdd({
       className="space-y-2.5 rounded-lg border border-[var(--accent-primary)] bg-[var(--bg-surface)] p-3"
     >
       <input
+        ref={inputRef}
         type="text"
         autoFocus
         placeholder="Tên công việc (Enter để lưu, Esc để đóng)..."
@@ -103,7 +113,10 @@ export function InlineQuickAdd({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => setDueDate(getTodayIsoDate())}
+              onClick={() => {
+                setDueDate(getTodayIsoDate());
+                requestAnimationFrame(() => inputRef.current?.focus());
+              }}
             >
               Hôm nay
             </Button>

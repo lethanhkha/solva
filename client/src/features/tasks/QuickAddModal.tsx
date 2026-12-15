@@ -1,6 +1,6 @@
 import { PRIORITY_LABELS, createTaskSchema, type TaskPriority } from '@solva/shared';
 import { ListPlus, Plus, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { Modal } from '../../components/ui/Modal.js';
@@ -24,6 +24,8 @@ export function QuickAddModal() {
   const [draftSubtasks, setDraftSubtasks] = useState<string[]>([]);
   const [subtaskInput, setSubtaskInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const subtaskInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: sections = [] } = useSections(projectId || undefined);
 
@@ -39,11 +41,16 @@ export function QuickAddModal() {
     setDraftSubtasks([]);
     setSubtaskInput('');
     setErrorMsg(null);
+    const id = requestAnimationFrame(() => titleInputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
   }, [quickAddOpen, quickAddDefaults]);
 
   const handleAddDraftSubtask = () => {
     const trimmed = subtaskInput.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      requestAnimationFrame(() => subtaskInputRef.current?.focus());
+      return;
+    }
     if (draftSubtasks.length >= 20) {
       setErrorMsg('Tối đa 20 việc con mỗi lượt.');
       return;
@@ -51,6 +58,7 @@ export function QuickAddModal() {
     setDraftSubtasks((prev) => [...prev, trimmed]);
     setSubtaskInput('');
     setErrorMsg(null);
+    requestAnimationFrame(() => subtaskInputRef.current?.focus());
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -87,6 +95,7 @@ export function QuickAddModal() {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <input
+            ref={titleInputRef}
             type="text"
             placeholder="Tên công việc cần làm..."
             value={title}
@@ -102,6 +111,12 @@ export function QuickAddModal() {
             placeholder="Ghi chú ngắn (tùy chọn)..."
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
         </div>
@@ -110,7 +125,10 @@ export function QuickAddModal() {
           <div>
             <button
               type="button"
-              onClick={() => setShowSubtasks(true)}
+              onClick={() => {
+                setShowSubtasks(true);
+                requestAnimationFrame(() => subtaskInputRef.current?.focus());
+              }}
               className="inline-flex w-full items-center gap-2 rounded-md border border-dashed border-[var(--border-subtle)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] hover:text-[var(--accent-primary)] cursor-pointer"
             >
               <ListPlus className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
@@ -148,9 +166,10 @@ export function QuickAddModal() {
                     <button
                       type="button"
                       aria-label={`Xóa việc con ${sub}`}
-                      onClick={() =>
-                        setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => {
+                        setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx));
+                        requestAnimationFrame(() => subtaskInputRef.current?.focus());
+                      }}
                       className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
                     >
                       <X className="h-3 w-3" />
@@ -163,6 +182,7 @@ export function QuickAddModal() {
             <div className="flex items-center gap-1.5">
               <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
               <input
+                ref={subtaskInputRef}
                 type="text"
                 autoFocus
                 value={subtaskInput}
@@ -171,6 +191,10 @@ export function QuickAddModal() {
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     handleAddDraftSubtask();
+                  } else if (e.key === 'Escape' && subtaskInput.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSubtaskInput('');
                   }
                 }}
                 placeholder="Tên việc con (Enter để thêm)..."
@@ -265,7 +289,10 @@ export function QuickAddModal() {
                 type="button"
                 size="sm"
                 variant="secondary"
-                onClick={() => setDueDate(getTodayIsoDate())}
+                onClick={() => {
+                  setDueDate(getTodayIsoDate());
+                  if (!title.trim()) requestAnimationFrame(() => titleInputRef.current?.focus());
+                }}
               >
                 Hôm nay
               </Button>
@@ -273,12 +300,23 @@ export function QuickAddModal() {
                 type="button"
                 size="sm"
                 variant="secondary"
-                onClick={() => setDueDate(getTomorrowIsoDate())}
+                onClick={() => {
+                  setDueDate(getTomorrowIsoDate());
+                  if (!title.trim()) requestAnimationFrame(() => titleInputRef.current?.focus());
+                }}
               >
                 Ngày mai
               </Button>
               {dueDate && (
-                <Button type="button" size="sm" variant="ghost" onClick={() => setDueDate('')}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setDueDate('');
+                    if (!title.trim()) requestAnimationFrame(() => titleInputRef.current?.focus());
+                  }}
+                >
                   Xóa
                 </Button>
               )}
