@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
@@ -88,6 +89,9 @@ export const tasks = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
     sectionId: uuid('section_id').references(() => sections.id, { onDelete: 'set null' }),
+    parentTaskId: uuid('parent_task_id').references((): AnyPgColumn => tasks.id, {
+      onDelete: 'cascade',
+    }),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
     dueDate: date('due_date', { mode: 'string' }),
@@ -101,6 +105,10 @@ export const tasks = pgTable(
   (table) => [
     check('chk_tasks_title_len', sql`char_length(trim(${table.title})) BETWEEN 1 AND 200`),
     check('chk_tasks_priority_range', sql`${table.priority} BETWEEN 1 AND 4`),
+    check(
+      'chk_tasks_no_self_parent',
+      sql`${table.parentTaskId} IS NULL OR ${table.parentTaskId} <> ${table.id}`,
+    ),
     index('idx_tasks_user_inbox')
       .on(table.userId, table.isCompleted, table.position)
       .where(sql`${table.projectId} IS NULL`),
@@ -117,5 +125,8 @@ export const tasks = pgTable(
     index('idx_tasks_user_completed')
       .on(table.userId, table.completedAt)
       .where(sql`${table.isCompleted} = true`),
+    index('idx_tasks_parent')
+      .on(table.userId, table.parentTaskId, table.position)
+      .where(sql`${table.parentTaskId} IS NOT NULL`),
   ],
 );

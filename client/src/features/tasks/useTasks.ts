@@ -1,4 +1,10 @@
-import type { ProjectDto, TaskDto, TaskPriority, TaskViewType } from '@solva/shared';
+import type {
+  ProjectDto,
+  TaskDto,
+  TaskPriority,
+  TaskViewType,
+  ToggleTaskResponseDto,
+} from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -33,6 +39,28 @@ export function useTasks(view: TaskViewType, projectId?: string, includeComplete
   });
 }
 
+export function useTaskDetail(taskId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.taskDetail(taskId ?? ''),
+    enabled: Boolean(taskId),
+    queryFn: async () => {
+      const res = await apiRequest<{ task: TaskDto }>(`/tasks/${taskId}`);
+      return res.task;
+    },
+  });
+}
+
+export function useSubtasks(parentId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.subtasks(parentId ?? ''),
+    enabled: Boolean(parentId) && enabled,
+    queryFn: async () => {
+      const res = await apiRequest<{ subtasks: TaskDto[] }>(`/tasks/${parentId}/subtasks`);
+      return res.subtasks;
+    },
+  });
+}
+
 export function useTaskMutations() {
   const queryClient = useQueryClient();
   const { showToast } = useWorkspace();
@@ -46,10 +74,12 @@ export function useTaskMutations() {
     mutationFn: (payload: {
       title: string;
       description?: string;
+      parentTaskId?: string | null;
       projectId?: string | null;
       sectionId?: string | null;
       dueDate?: string | null;
       priority?: TaskPriority;
+      subtasks?: string[];
     }) =>
       apiRequest<{ task: TaskDto }>('/tasks', {
         method: 'POST',
@@ -66,6 +96,7 @@ export function useTaskMutations() {
       id: string;
       title?: string;
       description?: string;
+      parentTaskId?: string | null;
       projectId?: string | null;
       sectionId?: string | null;
       dueDate?: string | null;
@@ -88,51 +119,118 @@ export function useTaskMutations() {
   });
 
   const toggleTask = useMutation({
-    mutationFn: ({ id, isCompleted }: { id: string; isCompleted: boolean; title?: string }) =>
-      apiRequest<{ task: TaskDto }>(`/tasks/${id}/toggle`, {
+    mutationFn: ({
+      id,
+      isCompleted,
+      cascadeSubtasks,
+      restoreSubtaskIds,
+    }: {
+      id: string;
+      isCompleted: boolean;
+      title?: string;
+      cascadeSubtasks?: boolean;
+      restoreSubtaskIds?: string[];
+    }) =>
+      apiRequest<ToggleTaskResponseDto>(`/tasks/${id}/toggle`, {
         method: 'PATCH',
-        body: JSON.stringify({ isCompleted }),
+        body: JSON.stringify({ isCompleted, cascadeSubtasks, restoreSubtaskIds }),
       }),
     onMutate: async ({ id, isCompleted }) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
       await queryClient.cancelQueries({ queryKey: ['projects'] });
 
-      const previousTaskQueries = queryClient.getQueriesData<TaskDto[]>({ queryKey: ['tasks'] });
+      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+        queryKey: ['tasks'],
+      });
       const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
         queryKey: ['projects'],
       });
 
       let affectedProjectId: string | null = null;
+      let affectedParentId: string | null = null;
       let wasCompleted: boolean | null = null;
 
-      for (const [key, list] of previousTaskQueries) {
-        if (!list) continue;
-        const found = list.find((t) => t.id === id);
+      for (const [key, data] of previousTaskQueries) {
+        if (!Array.isArray(data)) continue;
+        const found = data.find((t) => t.id === id);
         if (found) {
           affectedProjectId = found.projectId;
+          affectedParentId = found.parentTaskId;
           wasCompleted = found.isCompleted;
         }
-        const viewKey = key[1];
+
+        const scope = key[1];
+        if (scope === 'subtasks') {
+          const parentKeyId = key[2];
+          if (parentKeyId === id && isCompleted) {
+            queryClient.setQueryData<TaskDto[]>(
+              key,
+              data.map((t) => ({ ...t, isCompleted: true })),
+            );
+          } else {
+            queryClient.setQueryData<TaskDto[]>(
+              key,
+              data.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
+            );
+          }
+          continue;
+        }
+
         const includesCompleted = key[3] === true;
-        if (viewKey === 'project' && includesCompleted) {
+        if (scope === 'project' && includesCompleted) {
           queryClient.setQueryData<TaskDto[]>(
             key,
-            list.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
+            data.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
           );
-        } else if (viewKey === 'completed') {
+        } else if (scope === 'completed') {
           queryClient.setQueryData<TaskDto[]>(
             key,
-            isCompleted ? list : list.filter((t) => t.id !== id),
+            isCompleted ? data : data.filter((t) => t.id !== id),
           );
         } else {
           queryClient.setQueryData<TaskDto[]>(
             key,
-            isCompleted ? list.filter((t) => t.id !== id) : list,
+            isCompleted ? data.filter((t) => t.id !== id) : data,
           );
         }
       }
 
-      if (affectedProjectId && wasCompleted !== null && wasCompleted !== isCompleted) {
+      if (affectedParentId && wasCompleted !== null && wasCompleted !== isCompleted) {
+        const delta = isCompleted ? 1 : -1;
+        for (const [key, data] of previousTaskQueries) {
+          if (Array.isArray(data)) {
+            queryClient.setQueryData<TaskDto[]>(
+              key,
+              data.map((t) =>
+                t.id === affectedParentId
+                  ? {
+                      ...t,
+                      completedSubtaskCount: Math.max(
+                        0,
+                        Math.min(t.subtaskCount, t.completedSubtaskCount + delta),
+                      ),
+                    }
+                  : t,
+              ),
+            );
+          } else if (data && key[1] === 'detail' && data.id === affectedParentId) {
+            queryClient.setQueryData<TaskDto>(key, {
+              ...data,
+              completedSubtaskCount: Math.max(
+                0,
+                Math.min(data.subtaskCount, data.completedSubtaskCount + delta),
+              ),
+            });
+          }
+        }
+      }
+
+      if (
+        !affectedParentId &&
+        affectedProjectId &&
+        wasCompleted !== null &&
+        wasCompleted !== isCompleted
+      ) {
         const delta = isCompleted ? 1 : -1;
         for (const [key, projs] of previousProjectQueries) {
           if (!projs) continue;
@@ -170,7 +268,11 @@ export function useTaskMutations() {
           message: `Đã hoàn thành "${res.task.title}"`,
           actionLabel: 'Hoàn tác',
           onAction: () => {
-            toggleTask.mutate({ id: res.task.id, isCompleted: false });
+            toggleTask.mutate({
+              id: res.task.id,
+              isCompleted: false,
+              restoreSubtaskIds: res.affectedSubtaskIds,
+            });
           },
         });
       }
@@ -206,20 +308,45 @@ export function useTaskMutations() {
         pendingDeletes.delete(task.id);
       }
 
-      const previousTaskQueries = queryClient.getQueriesData<TaskDto[]>({ queryKey: ['tasks'] });
+      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+        queryKey: ['tasks'],
+      });
       const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
         queryKey: ['projects'],
       });
 
-      for (const [key, list] of previousTaskQueries) {
-        if (!list) continue;
-        queryClient.setQueryData<TaskDto[]>(
-          key,
-          list.filter((t) => t.id !== task.id),
-        );
+      for (const [key, data] of previousTaskQueries) {
+        if (!Array.isArray(data)) continue;
+        let nextList = data.filter((t) => t.id !== task.id);
+        if (task.parentTaskId) {
+          nextList = nextList.map((t) =>
+            t.id === task.parentTaskId
+              ? {
+                  ...t,
+                  subtaskCount: Math.max(0, t.subtaskCount - 1),
+                  completedSubtaskCount: task.isCompleted
+                    ? Math.max(0, t.completedSubtaskCount - 1)
+                    : t.completedSubtaskCount,
+                }
+              : t,
+          );
+        }
+        queryClient.setQueryData<TaskDto[]>(key, nextList);
       }
 
-      if (task.projectId) {
+      if (task.parentTaskId) {
+        for (const [key, data] of previousTaskQueries) {
+          if (!Array.isArray(data) && data && key[1] === 'detail' && data.id === task.parentTaskId) {
+            queryClient.setQueryData<TaskDto>(key, {
+              ...data,
+              subtaskCount: Math.max(0, data.subtaskCount - 1),
+              completedSubtaskCount: task.isCompleted
+                ? Math.max(0, data.completedSubtaskCount - 1)
+                : data.completedSubtaskCount,
+            });
+          }
+        }
+      } else if (task.projectId) {
         for (const [key, projs] of previousProjectQueries) {
           if (!projs) continue;
           queryClient.setQueryData<ProjectDto[]>(
@@ -270,8 +397,13 @@ export function useTaskMutations() {
       const timer = window.setTimeout(commitDelete, 5000);
       pendingDeletes.set(task.id, { timer, flush: flushOnUnload });
 
+      const deleteMsg =
+        !task.parentTaskId && task.subtaskCount > 0
+          ? `Đã xóa "${task.title}" (và ${task.subtaskCount} việc con)`
+          : `Đã xóa "${task.title}"`;
+
       showToast({
-        message: `Đã xóa "${task.title}"`,
+        message: deleteMsg,
         actionLabel: 'Hoàn tác',
         onAction: () => {
           const entry = pendingDeletes.get(task.id);

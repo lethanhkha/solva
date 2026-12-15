@@ -1,8 +1,9 @@
-import type { ProjectDto, SearchResultDto, TaskDto, TaskPriority } from '@solva/shared';
+import type { ProjectDto, SearchResultDto } from '@solva/shared';
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, tasks } from '../db/schema.js';
+import { enrichTaskDtos } from '../lib/taskPresenter.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 
 export function createSearchRoutes(db: SolvaDb) {
@@ -51,20 +52,7 @@ export function createSearchRoutes(db: SolvaDb) {
       updatedAt: p.updatedAt.toISOString(),
     }));
 
-    const taskDtos: TaskDto[] = matchedTasks.map((t) => ({
-      id: t.id,
-      projectId: t.projectId,
-      sectionId: t.sectionId,
-      title: t.title,
-      description: t.description,
-      dueDate: t.dueDate,
-      priority: t.priority as TaskPriority,
-      isCompleted: t.isCompleted,
-      completedAt: t.completedAt ? t.completedAt.toISOString() : null,
-      position: t.position,
-      createdAt: t.createdAt.toISOString(),
-      updatedAt: t.updatedAt.toISOString(),
-    }));
+    const taskDtos = await enrichTaskDtos(db, user.id, matchedTasks);
 
     return c.json({ projects: projectDtos, tasks: taskDtos } satisfies SearchResultDto);
   });

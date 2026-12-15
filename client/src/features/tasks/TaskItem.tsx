@@ -2,10 +2,11 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { ProjectDto, TaskDto } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
-import { GripVertical, RotateCcw, Trash2 } from 'lucide-react';
+import { ChevronRight, GripVertical, ListChecks, ListPlus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
+import { SubtaskList } from './SubtaskList.js';
 
 interface TaskItemProps {
   task: TaskDto;
@@ -14,6 +15,7 @@ interface TaskItemProps {
   onSelect: (task: TaskDto) => void;
   onDelete?: (task: TaskDto) => void;
   sortable?: boolean;
+  allowSubtasks?: boolean;
 }
 
 const PRIORITY_BORDER: Record<number, string> = {
@@ -36,6 +38,7 @@ export function TaskItem({
   onSelect,
   onDelete,
   sortable = false,
+  allowSubtasks = false,
 }: TaskItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -43,7 +46,15 @@ export function TaskItem({
   });
 
   const [completing, setCompleting] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [focusSubtaskInput, setFocusSubtaskInput] = useState(false);
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isDragging && expanded) {
+      setExpanded(false);
+    }
+  }, [isDragging, expanded]);
 
   useEffect(() => {
     setCompleting(false);
@@ -77,6 +88,10 @@ export function TaskItem({
     }, 340);
   };
 
+  const canHaveSubtasks = allowSubtasks && !task.parentTaskId;
+  const hasSubtasks = task.subtaskCount > 0;
+  const allSubtasksDone = hasSubtasks && task.completedSubtaskCount === task.subtaskCount;
+
   return (
     <motion.div
       ref={setNodeRef}
@@ -91,22 +106,42 @@ export function TaskItem({
         opacity: { duration: 0.18 },
       }}
       className={cn(
-        'group flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
+        'group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
         isDragging && 'z-20 opacity-85 shadow-[var(--shadow-float)]',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        {sortable && (
-          <button
-            type="button"
-            aria-label="Kéo để sắp xếp"
-            className="mt-0.5 hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 sm:inline-flex"
-            {...attributes}
-            {...listeners}
-          >
-            <GripVertical className="h-4 w-4" />
-          </button>
-        )}
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          {sortable && (
+            <button
+              type="button"
+              aria-label="Kéo để sắp xếp"
+              className="mt-0.5 hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 sm:inline-flex"
+              {...attributes}
+              {...listeners}
+            >
+              <GripVertical className="h-4 w-4" />
+            </button>
+          )}
+
+          {canHaveSubtasks && hasSubtasks && (
+            <button
+              type="button"
+              onClick={() => {
+                setFocusSubtaskInput(false);
+                setExpanded((v) => !v);
+              }}
+              aria-label={expanded ? 'Thu gọn việc con' : 'Mở rộng việc con'}
+              className="mt-0.5 shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <ChevronRight
+                className={cn(
+                  'h-3.5 w-3.5 transition-transform duration-150',
+                  expanded && 'rotate-90',
+                )}
+              />
+            </button>
+          )}
 
         <motion.button
           type="button"
@@ -173,6 +208,12 @@ export function TaskItem({
             )}
           </span>
 
+          {task.parentTaskId && task.parentTitle && (
+            <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-muted)]">
+              ↳ {task.parentTitle}
+            </p>
+          )}
+
           {task.description && (
             <p className="mt-0.5 truncate text-[12px] text-[var(--text-muted)]">
               {task.description}
@@ -208,6 +249,47 @@ export function TaskItem({
 
       {/* Desktop metadata & actions */}
       <div className="flex shrink-0 items-center gap-2 pt-0.5">
+        {hasSubtasks && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!canHaveSubtasks) {
+                onSelect(task);
+                return;
+              }
+              setFocusSubtaskInput(false);
+              setExpanded((v) => !v);
+            }}
+            title={`Việc con: ${task.completedSubtaskCount}/${task.subtaskCount}`}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-medium transition-colors cursor-pointer',
+              allSubtasksDone
+                ? 'bg-[var(--bg-sidebar)] text-[var(--status-success)]'
+                : 'bg-[var(--bg-sidebar)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+            )}
+          >
+            <ListChecks className="h-3 w-3" />
+            <span>
+              {task.completedSubtaskCount}/{task.subtaskCount}
+            </span>
+          </button>
+        )}
+
+        {canHaveSubtasks && !task.isCompleted && (
+          <button
+            type="button"
+            onClick={() => {
+              setFocusSubtaskInput(true);
+              setExpanded(true);
+            }}
+            title="Thêm việc con"
+            aria-label={`Thêm việc con cho ${task.title}`}
+            className="hidden rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity sm:inline-flex sm:group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+          </button>
+        )}
+
         {project && (
           <span className="hidden items-center gap-1.5 rounded bg-[var(--bg-sidebar)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] sm:inline-flex">
             <span
@@ -260,6 +342,26 @@ export function TaskItem({
           </button>
         )}
       </div>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {canHaveSubtasks && expanded && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="overflow-hidden"
+          >
+            <SubtaskList
+              parentTask={task}
+              compact
+              autoFocusInput={focusSubtaskInput}
+              onSelectSubtask={onSelect}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

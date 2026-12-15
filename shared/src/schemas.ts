@@ -62,21 +62,39 @@ export const createTaskSchema = z.object({
     .min(1, 'Tiêu đề công việc không được để trống')
     .max(200, 'Tiêu đề tối đa 200 ký tự'),
   description: z.string().max(2000, 'Mô tả tối đa 2000 ký tự').default(''),
+  parentTaskId: z.string().uuid('ID công việc cha không hợp lệ').nullable().optional(),
   projectId: z.string().uuid('ID dự án không hợp lệ').nullable().optional(),
   sectionId: z.string().uuid('ID phân mục không hợp lệ').nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
+  subtasks: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, 'Tên việc con không được để trống')
+        .max(200, 'Tên việc con tối đa 200 ký tự'),
+    )
+    .max(20, 'Tối đa 20 việc con mỗi lượt')
+    .optional(),
 });
 
 export const updateTaskSchema = z.object({
   title: z.string().trim().min(1, 'Tiêu đề không được để trống').max(200).optional(),
   description: z.string().max(2000).optional(),
+  parentTaskId: z.string().uuid('ID công việc cha không hợp lệ').nullable().optional(),
   projectId: z.string().uuid().nullable().optional(),
   sectionId: z.string().uuid().nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   isCompleted: z.boolean().optional(),
   position: z.number().finite().optional(),
+});
+
+export const toggleTaskSchema = z.object({
+  isCompleted: z.boolean().optional(),
+  cascadeSubtasks: z.boolean().optional(),
+  restoreSubtaskIds: z.array(z.string().uuid()).max(200).optional(),
 });
 
 export const reorderTaskSchema = z.object({

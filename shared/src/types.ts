@@ -49,6 +49,7 @@ export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'proje
 
 export interface TaskDto {
   id: string;
+  parentTaskId: string | null;
   projectId: string | null;
   sectionId: string | null;
   title: string;
@@ -58,8 +59,16 @@ export interface TaskDto {
   isCompleted: boolean;
   completedAt: string | null;
   position: number;
+  subtaskCount: number;
+  completedSubtaskCount: number;
+  parentTitle?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ToggleTaskResponseDto {
+  task: TaskDto;
+  affectedSubtaskIds: string[];
 }
 
 export interface SearchResultDto {

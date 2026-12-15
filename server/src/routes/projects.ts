@@ -51,7 +51,7 @@ export function createProjectRoutes(db: SolvaDb) {
         completedTasks: sql<number>`count(*) filter (where ${tasks.isCompleted} = true)::int`,
       })
       .from(tasks)
-      .where(eq(tasks.userId, user.id))
+      .where(and(eq(tasks.userId, user.id), isNull(tasks.parentTaskId)))
       .groupBy(tasks.projectId);
 
     const statsMap = new Map<string, { total: number; completed: number }>();
@@ -166,7 +166,9 @@ export function createProjectRoutes(db: SolvaDb) {
         completedTasks: sql<number>`count(*) filter (where ${tasks.isCompleted} = true)::int`,
       })
       .from(tasks)
-      .where(and(eq(tasks.userId, user.id), eq(tasks.projectId, updated.id)));
+      .where(
+        and(eq(tasks.userId, user.id), eq(tasks.projectId, updated.id), isNull(tasks.parentTaskId)),
+      );
 
     return c.json({
       project: {

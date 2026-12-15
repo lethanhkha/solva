@@ -1,17 +1,21 @@
-import { PRIORITY_LABELS, updateTaskSchema, type TaskPriority } from '@solva/shared';
+import { PRIORITY_LABELS, updateTaskSchema, type TaskDto, type TaskPriority } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
-import { ApiClientError } from '../../lib/apiClient.js';
+import { ApiClientError, apiRequest } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
-import { useTaskMutations } from './useTasks.js';
+import { SubtaskList } from './SubtaskList.js';
+import { useTaskDetail, useTaskMutations } from './useTasks.js';
 
 export function TaskInspectorPanel() {
   const { selectedTask, setSelectedTask, showToast } = useWorkspace();
+  const { data: liveTask } = useTaskDetail(selectedTask?.id);
+  const activeTask = liveTask ?? selectedTask;
+
   const { data: projects = [] } = useProjects(false);
   const { updateTask, deleteTaskWithUndo, toggleTask } = useTaskMutations();
 
@@ -26,15 +30,15 @@ export function TaskInspectorPanel() {
   const { data: sections = [] } = useSections(projectId || undefined);
 
   useEffect(() => {
-    if (!selectedTask) return;
-    setTitle(selectedTask.title);
-    setDescription(selectedTask.description);
-    setProjectId(selectedTask.projectId ?? '');
-    setSectionId(selectedTask.sectionId ?? '');
-    setDueDate(selectedTask.dueDate ?? '');
-    setPriority(selectedTask.priority);
+    if (!activeTask) return;
+    setTitle(activeTask.title);
+    setDescription(activeTask.description);
+    setProjectId(activeTask.projectId ?? '');
+    setSectionId(activeTask.sectionId ?? '');
+    setDueDate(activeTask.dueDate ?? '');
+    setPriority(activeTask.priority);
     setErrorMsg(null);
-  }, [selectedTask]);
+  }, [activeTask]);
 
   useEffect(() => {
     if (!selectedTask) return;
@@ -47,23 +51,31 @@ export function TaskInspectorPanel() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedTask) return;
+    if (!activeTask) return;
     setErrorMsg(null);
-    const parsed = updateTaskSchema.safeParse({
-      title,
-      description,
-      projectId: projectId || null,
-      sectionId: projectId && sectionId ? sectionId : null,
-      dueDate: dueDate || null,
-      priority,
-    });
+    const payload = activeTask.parentTaskId
+      ? {
+          title,
+          description,
+          dueDate: dueDate || null,
+          priority,
+        }
+      : {
+          title,
+          description,
+          projectId: projectId || null,
+          sectionId: projectId && sectionId ? sectionId : null,
+          dueDate: dueDate || null,
+          priority,
+        };
+    const parsed = updateTaskSchema.safeParse(payload);
     if (!parsed.success) {
       setErrorMsg(parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ.');
       return;
     }
 
     try {
-      await updateTask.mutateAsync({ id: selectedTask.id, ...parsed.data });
+      await updateTask.mutateAsync({ id: activeTask.id, ...parsed.data });
       showToast({ message: 'Đã cập nhật công việc' });
       setSelectedTask(null);
     } catch (err) {
@@ -72,24 +84,45 @@ export function TaskInspectorPanel() {
   };
 
   const handleDelete = () => {
-    if (!selectedTask) return;
-    deleteTaskWithUndo(selectedTask);
+    if (!activeTask) return;
+    deleteTaskWithUndo(activeTask);
     setSelectedTask(null);
   };
 
   const handleToggle = () => {
-    if (!selectedTask) return;
+    if (!activeTask) return;
     toggleTask.mutate({
-      id: selectedTask.id,
-      isCompleted: !selectedTask.isCompleted,
-      title: selectedTask.title,
+      id: activeTask.id,
+      isCompleted: !activeTask.isCompleted,
+      title: activeTask.title,
     });
     setSelectedTask(null);
   };
 
+  const handleGoToParent = async () => {
+    if (!activeTask?.parentTaskId) return;
+    try {
+      const res = await apiRequest<{ task: TaskDto }>(`/tasks/${activeTask.parentTaskId}`);
+      setSelectedTask(res.task);
+    } catch {
+      showToast({ message: 'Không thể mở công việc cha.', variant: 'error' });
+    }
+  };
+
+  const handlePromoteToStandalone = async () => {
+    if (!activeTask?.parentTaskId) return;
+    try {
+      const res = await updateTask.mutateAsync({ id: activeTask.id, parentTaskId: null });
+      setSelectedTask(res.task);
+      showToast({ message: 'Đã tách thành công việc độc lập' });
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể tách việc con.');
+    }
+  };
+
   return (
     <AnimatePresence>
-      {selectedTask && (
+      {activeTask && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -111,7 +144,7 @@ export function TaskInspectorPanel() {
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
               <Button type="button" variant="secondary" size="sm" onClick={handleToggle}>
-                {selectedTask.isCompleted ? (
+                {activeTask.isCompleted ? (
                   <>
                     <RotateCcw className="h-3.5 w-3.5" />
                     Khôi phục việc
@@ -132,6 +165,30 @@ export function TaskInspectorPanel() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {activeTask.parentTaskId && (
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4 py-2">
+                <button
+                  type="button"
+                  onClick={handleGoToParent}
+                  className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    Việc cha: {activeTask.parentTitle ?? 'Công việc cha'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePromoteToStandalone}
+                  disabled={updateTask.isPending}
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Unlink className="h-3 w-3" />
+                  Tách độc lập
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleSave} className="flex flex-1 flex-col justify-between overflow-y-auto p-4">
               <div className="space-y-4">
@@ -155,18 +212,45 @@ export function TaskInspectorPanel() {
                   />
                 </div>
 
+                {!activeTask.parentTaskId && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Công việc con
+                      </span>
+                      <span className="font-mono-tabular text-[11px] font-medium text-[var(--text-muted)]">
+                        {activeTask.completedSubtaskCount}/{activeTask.subtaskCount}
+                      </span>
+                    </div>
+                    {activeTask.subtaskCount > 0 && (
+                      <div className="mb-2 h-1 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
+                          style={{
+                            width: `${Math.round(
+                              (activeTask.completedSubtaskCount / activeTask.subtaskCount) * 100,
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                    <SubtaskList parentTask={activeTask} onSelectSubtask={setSelectedTask} />
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
+                  <div className={projectId ? undefined : 'sm:col-span-2'}>
                     <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Dự án
                     </label>
                     <select
                       value={projectId}
+                      disabled={Boolean(activeTask.parentTaskId)}
                       onChange={(e) => {
                         setProjectId(e.target.value);
                         setSectionId('');
                       }}
-                      className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                      className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="">Inbox</option>
                       {projects.map((p) => (
@@ -184,8 +268,9 @@ export function TaskInspectorPanel() {
                       </label>
                       <select
                         value={sectionId}
+                        disabled={Boolean(activeTask.parentTaskId)}
                         onChange={(e) => setSectionId(e.target.value)}
-                        className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                        className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <option value="">Chưa phân mục</option>
                         {sections.map((s) => (
@@ -197,6 +282,11 @@ export function TaskInspectorPanel() {
                     </div>
                   )}
                 </div>
+                {activeTask.parentTaskId && (
+                  <p className="-mt-2 text-[11px] text-[var(--text-muted)]">
+                    Dự án và phân mục được kế thừa tự động từ công việc cha.
+                  </p>
+                )}
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -207,7 +297,7 @@ export function TaskInspectorPanel() {
                       type="date"
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
-                      className="h-8 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                      className="h-8 min-w-[140px] flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                     <Button
                       type="button"

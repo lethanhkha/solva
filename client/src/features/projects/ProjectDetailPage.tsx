@@ -363,6 +363,7 @@ export function ProjectDetailPage() {
                       onSelect={setSelectedTask}
                       onDelete={deleteTaskWithUndo}
                       sortable
+                      allowSubtasks
                     />
                   ))}
                 </AnimatePresence>
@@ -427,6 +428,7 @@ export function ProjectDetailPage() {
                             onSelect={setSelectedTask}
                             onDelete={deleteTaskWithUndo}
                             sortable
+                            allowSubtasks
                           />
                         ))}
                       </AnimatePresence>
@@ -529,6 +531,7 @@ export function ProjectDetailPage() {
                         }
                         onSelect={setSelectedTask}
                         onDelete={deleteTaskWithUndo}
+                        allowSubtasks
                       />
                     ))}
                   </div>

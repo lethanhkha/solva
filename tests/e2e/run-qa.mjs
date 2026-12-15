@@ -117,7 +117,7 @@ async function run() {
     await page.keyboard.press('q');
     await quickAddDialog.waitFor({ state: 'visible' });
     await quickAddDialog.getByPlaceholder('Tên công việc cần làm...').fill('Viết test E2E');
-    await quickAddDialog.getByRole('button', { name: 'Mai', exact: true }).click();
+    await quickAddDialog.getByRole('button', { name: 'Ngày mai', exact: true }).click();
     await quickAddDialog.getByRole('button', { name: 'Thêm việc', exact: true }).click();
     await page.getByText('Viết test E2E').waitFor({ state: 'visible' });
     console.log('[QA] TC-09 & TC-10 PASS: Quick Add validation & creation');
@@ -170,6 +170,62 @@ async function run() {
     await page.getByText('Thiết kế Solva').first().waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     console.log('[QA] TC-16 PASS: Command Palette search');
+
+    // Subtasks E2E Flow
+    await page.getByRole('link', { name: /Thiết kế Solva/i }).click();
+    await page.waitForURL('**/projects/**');
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+
+    // Expand inline subtask input via hover action button
+    await page.getByRole('button', { name: 'Thêm việc con cho Hoàn thiện UI Solva' }).click({ force: true });
+    const inlineSubInput = page.getByPlaceholder('Thêm việc con... (Enter để lưu)').first();
+    await inlineSubInput.fill('Việc con 1');
+    await inlineSubInput.press('Enter');
+    await page.getByText('Việc con 1', { exact: true }).waitFor({ state: 'visible' });
+    await inlineSubInput.fill('Việc con 2');
+    await inlineSubInput.press('Enter');
+    await page.getByText('Việc con 2', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByText('0/2', { exact: true }).first().waitFor({ state: 'visible' });
+
+    // Toggle 1 subtask -> badge updates to 1/2
+    await page.getByRole('button', { name: 'Hoàn thành Việc con 1' }).click();
+    await page.getByText('1/2', { exact: true }).first().waitFor({ state: 'visible' });
+    console.log('[QA] Subtasks inline add & toggle PASS (1/2)');
+
+    // Open parent in Inspector -> add 3rd subtask -> click into subtask -> set Today -> go back via breadcrumb
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().click();
+    const inspector = page.getByRole('dialog', { name: 'Chi tiết công việc' });
+    await inspector.waitFor({ state: 'visible' });
+    const inspectorSubInput = inspector.getByPlaceholder('Thêm việc con... (Enter để lưu)');
+    await inspectorSubInput.fill('Việc con 3');
+    await inspectorSubInput.press('Enter');
+    await inspector.getByText('Việc con 3', { exact: true }).waitFor({ state: 'visible' });
+
+    await inspector.getByRole('button', { name: 'Việc con 3', exact: true }).click();
+    await inspector.getByRole('button', { name: /Việc cha: Hoàn thiện UI Solva/i }).waitFor({ state: 'visible' });
+    await inspector.getByRole('button', { name: 'Hôm nay', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await inspector.waitFor({ state: 'hidden' });
+
+    // Check Today view shows subtask with parent breadcrumb label
+    await page.getByRole('link', { name: /Hôm nay/i }).click();
+    await page.waitForURL('**/today');
+    await page.getByText('Việc con 3', { exact: true }).first().waitFor({ state: 'visible' });
+    await page.getByText('↳ Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+    console.log('[QA] Subtasks Inspector & Today parent breadcrumb PASS');
+
+    // Complete parent task & Undo (surgical undo)
+    await page.getByRole('button', { name: 'Hoàn thành Hoàn thiện UI Solva' }).click();
+    await page.getByText('Đã hoàn thành "Hoàn thiện UI Solva"').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+
+    // Delete parent task & Undo (toast shows child count)
+    await page.getByRole('button', { name: 'Xóa Hoàn thiện UI Solva' }).click();
+    await page.getByText('Đã xóa "Hoàn thiện UI Solva" (và 3 việc con)').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await page.getByText('Hoàn thiện UI Solva', { exact: true }).first().waitFor({ state: 'visible' });
+    console.log('[QA] Subtasks Complete+Undo & Delete+Undo PASS');
 
     // TC-18: Mobile 390x844 responsive check
     await page.setViewportSize({ width: 390, height: 844 });

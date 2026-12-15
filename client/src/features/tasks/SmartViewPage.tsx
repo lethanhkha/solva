@@ -263,6 +263,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                         onToggle={handleToggle}
                         onSelect={setSelectedTask}
                         onDelete={handleDelete}
+                        allowSubtasks
                       />
                     ))}
                   </AnimatePresence>
@@ -285,6 +286,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                         onToggle={handleToggle}
                         onSelect={setSelectedTask}
                         onDelete={handleDelete}
+                        allowSubtasks
                       />
                     ))}
                   </AnimatePresence>
@@ -306,6 +308,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                     onSelect={setSelectedTask}
                     onDelete={handleDelete}
                     sortable
+                    allowSubtasks
                   />
                 ))}
               </div>
@@ -329,6 +332,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                       onToggle={handleToggle}
                       onSelect={setSelectedTask}
                       onDelete={handleDelete}
+                      allowSubtasks
                     />
                   ))}
                 </div>

@@ -120,9 +120,20 @@ export function CommandPalette() {
                     }}
                     className="flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-[var(--text-primary)] aria-selected:bg-[var(--accent-soft)] aria-selected:text-[var(--accent-primary)] cursor-pointer"
                   >
-                    <span className={t.isCompleted ? 'line-through text-[var(--text-muted)]' : ''}>
-                      {t.title}
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={
+                          t.isCompleted ? 'block truncate line-through text-[var(--text-muted)]' : 'block truncate'
+                        }
+                      >
+                        {t.title}
+                      </span>
+                      {t.parentTitle && (
+                        <span className="block truncate text-[11px] text-[var(--text-muted)]">
+                          ↳ {t.parentTitle}
+                        </span>
+                      )}
+                    </div>
                     {t.dueDate && (
                       <span className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
                         {t.dueDate}

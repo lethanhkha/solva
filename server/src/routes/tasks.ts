@@ -3,35 +3,19 @@ import {
   batchCreateTasksSchema,
   createTaskSchema,
   reorderTaskSchema,
+  toggleTaskSchema,
   updateTaskSchema,
   type ProjectDto,
-  type TaskDto,
-  type TaskPriority,
   type TaskViewType,
+  type ToggleTaskResponseDto,
 } from '@solva/shared';
-import { and, asc, desc, eq, gt, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tasks } from '../db/schema.js';
+import { enrichSingleTaskDto, enrichTaskDtos } from '../lib/taskPresenter.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { jsonError } from '../middleware/security.js';
-
-function toTaskDto(row: typeof tasks.$inferSelect): TaskDto {
-  return {
-    id: row.id,
-    projectId: row.projectId,
-    sectionId: row.sectionId,
-    title: row.title,
-    description: row.description,
-    dueDate: row.dueDate,
-    priority: row.priority as TaskPriority,
-    isCompleted: row.isCompleted,
-    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
-    position: row.position,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
 
 function getLocalIsoDate(): string {
   const now = new Date();
@@ -88,7 +72,14 @@ export function createTaskRoutes(db: SolvaDb) {
       rows = await db
         .select()
         .from(tasks)
-        .where(and(eq(tasks.userId, user.id), isNull(tasks.projectId), eq(tasks.isCompleted, false)))
+        .where(
+          and(
+            eq(tasks.userId, user.id),
+            isNull(tasks.projectId),
+            isNull(tasks.parentTaskId),
+            eq(tasks.isCompleted, false),
+          ),
+        )
         .orderBy(asc(tasks.position), asc(tasks.createdAt));
     } else if (view === 'today') {
       rows = await db
@@ -127,10 +118,11 @@ export function createTaskRoutes(db: SolvaDb) {
         .from(tasks)
         .where(
           includeCompleted
-            ? and(eq(tasks.userId, user.id), eq(tasks.projectId, projectId))
+            ? and(eq(tasks.userId, user.id), eq(tasks.projectId, projectId), isNull(tasks.parentTaskId))
             : and(
                 eq(tasks.userId, user.id),
                 eq(tasks.projectId, projectId),
+                isNull(tasks.parentTaskId),
                 eq(tasks.isCompleted, false),
               ),
         )
@@ -139,7 +131,48 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Góc nhìn không hợp lệ.');
     }
 
-    return c.json({ tasks: rows.map(toTaskDto) });
+    return c.json({ tasks: await enrichTaskDtos(db, user.id, rows) });
+  });
+
+  app.get('/tasks/:id/subtasks', async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+
+    const parentRows = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
+      .limit(1);
+
+    if (parentRows.length === 0) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
+    }
+
+    const rows = await db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.userId, user.id), eq(tasks.parentTaskId, id)))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt));
+
+    return c.json({ subtasks: await enrichTaskDtos(db, user.id, rows) });
+  });
+
+  app.get('/tasks/:id', async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+
+    const rows = await db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
+    }
+
+    return c.json({ task: await enrichSingleTaskDto(db, user.id, row) });
   });
 
   app.post('/tasks', async (c) => {
@@ -155,16 +188,63 @@ export function createTaskRoutes(db: SolvaDb) {
       );
     }
 
-    const { title, description, projectId, sectionId, dueDate, priority } = parsed.data;
-    const ownerErr = await assertProjectAndSectionOwnership(user.id, projectId, sectionId);
-    if (ownerErr) {
-      return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+    const {
+      title,
+      description,
+      parentTaskId,
+      projectId,
+      sectionId,
+      dueDate,
+      priority,
+      subtasks: subtaskTitles,
+    } = parsed.data;
+
+    if (parentTaskId && subtaskTitles && subtaskTitles.length > 0) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ tối đa 1 cấp công việc con.');
+    }
+
+    let resolvedProjectId = projectId ?? null;
+    let resolvedSectionId = resolvedProjectId ? (sectionId ?? null) : null;
+
+    if (parentTaskId) {
+      const parentRows = await db
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.id, parentTaskId), eq(tasks.userId, user.id)))
+        .limit(1);
+      const parent = parentRows[0];
+      if (!parent) {
+        return jsonError(
+          c,
+          404,
+          'NOT_FOUND',
+          'Công việc cha không tồn tại hoặc không thuộc quyền sở hữu của bạn.',
+        );
+      }
+      if (parent.parentTaskId !== null) {
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ tối đa 1 cấp công việc con.');
+      }
+      resolvedProjectId = parent.projectId;
+      resolvedSectionId = parent.sectionId;
+    } else {
+      const ownerErr = await assertProjectAndSectionOwnership(
+        user.id,
+        resolvedProjectId,
+        resolvedSectionId,
+      );
+      if (ownerErr) {
+        return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+      }
     }
 
     const [maxPos] = await db
       .select({ max: sql<number>`coalesce(max(${tasks.position}), 0)` })
       .from(tasks)
-      .where(eq(tasks.userId, user.id));
+      .where(
+        parentTaskId
+          ? and(eq(tasks.userId, user.id), eq(tasks.parentTaskId, parentTaskId))
+          : and(eq(tasks.userId, user.id), isNull(tasks.parentTaskId)),
+      );
 
     const [created] = await db
       .insert(tasks)
@@ -172,8 +252,9 @@ export function createTaskRoutes(db: SolvaDb) {
         userId: user.id,
         title,
         description,
-        projectId: projectId ?? null,
-        sectionId: projectId ? (sectionId ?? null) : null,
+        parentTaskId: parentTaskId ?? null,
+        projectId: resolvedProjectId,
+        sectionId: resolvedSectionId,
         dueDate: dueDate ?? null,
         priority,
         position: Number(maxPos?.max ?? 0) + 1000,
@@ -184,7 +265,23 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo công việc.');
     }
 
-    return c.json({ task: toTaskDto(created) }, 201);
+    if (subtaskTitles && subtaskTitles.length > 0) {
+      await db.insert(tasks).values(
+        subtaskTitles.map((subTitle, idx) => ({
+          userId: user.id,
+          parentTaskId: created.id,
+          projectId: resolvedProjectId,
+          sectionId: resolvedSectionId,
+          title: subTitle,
+          description: '',
+          dueDate: null,
+          priority: 4 as const,
+          position: (idx + 1) * 1000,
+        })),
+      );
+    }
+
+    return c.json({ task: await enrichSingleTaskDto(db, user.id, created) }, 201);
   });
 
   app.post('/tasks/batch', async (c) => {
@@ -298,7 +395,7 @@ export function createTaskRoutes(db: SolvaDb) {
     });
 
     const createdRows = await db.insert(tasks).values(valuesToInsert).returning();
-    return c.json({ tasks: createdRows.map(toTaskDto), createdProjects }, 201);
+    return c.json({ tasks: await enrichTaskDtos(db, user.id, createdRows), createdProjects }, 201);
   });
 
   app.post('/tasks/reschedule-overdue', async (c) => {
@@ -340,6 +437,15 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
+    if (existing.parentTaskId !== null && sectionId !== undefined && sectionId !== existing.sectionId) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Không thể kéo công việc con sang phân mục khác.',
+      );
+    }
+
     if (sectionId !== undefined && sectionId !== null) {
       const ownerErr = await assertProjectAndSectionOwnership(user.id, existing.projectId, sectionId);
       if (ownerErr) {
@@ -361,7 +467,18 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
-    return c.json({ task: toTaskDto(updated) });
+    if (
+      existing.parentTaskId === null &&
+      sectionId !== undefined &&
+      sectionId !== existing.sectionId
+    ) {
+      await db
+        .update(tasks)
+        .set({ sectionId, updatedAt: new Date() })
+        .where(and(eq(tasks.userId, user.id), eq(tasks.parentTaskId, taskId)));
+    }
+
+    return c.json({ task: await enrichSingleTaskDto(db, user.id, updated) });
   });
 
   app.patch('/tasks/:id', async (c) => {
@@ -388,18 +505,87 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
-    const nextProjectId =
+    const nextParentTaskId =
+      parsed.data.parentTaskId !== undefined ? parsed.data.parentTaskId : existing.parentTaskId;
+
+    let nextProjectId =
       parsed.data.projectId !== undefined ? parsed.data.projectId : existing.projectId;
-    const nextSectionId =
+    let nextSectionId =
       nextProjectId === null
         ? null
         : parsed.data.sectionId !== undefined
           ? parsed.data.sectionId
           : existing.sectionId;
 
-    const ownerErr = await assertProjectAndSectionOwnership(user.id, nextProjectId, nextSectionId);
-    if (ownerErr) {
-      return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+    if (parsed.data.parentTaskId !== undefined && parsed.data.parentTaskId !== existing.parentTaskId) {
+      if (nextParentTaskId === id) {
+        return jsonError(
+          c,
+          400,
+          'VALIDATION_ERROR',
+          'Công việc không thể là công việc con của chính nó.',
+        );
+      }
+
+      if (nextParentTaskId !== null) {
+        const [childCountRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tasks)
+          .where(and(eq(tasks.userId, user.id), eq(tasks.parentTaskId, id)));
+        if (Number(childCountRow?.count ?? 0) > 0) {
+          return jsonError(
+            c,
+            400,
+            'VALIDATION_ERROR',
+            'Không thể chuyển công việc đã có việc con thành việc con của việc khác.',
+          );
+        }
+
+        const targetParents = await db
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.id, nextParentTaskId), eq(tasks.userId, user.id)))
+          .limit(1);
+        const targetParent = targetParents[0];
+        if (!targetParent) {
+          return jsonError(
+            c,
+            404,
+            'NOT_FOUND',
+            'Công việc cha không tồn tại hoặc không thuộc quyền sở hữu của bạn.',
+          );
+        }
+        if (targetParent.parentTaskId !== null) {
+          return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ tối đa 1 cấp công việc con.');
+        }
+
+        nextProjectId = targetParent.projectId;
+        nextSectionId = targetParent.sectionId;
+      }
+    } else if (nextParentTaskId !== null) {
+      const triedChangingProject =
+        parsed.data.projectId !== undefined && parsed.data.projectId !== existing.projectId;
+      const triedChangingSection =
+        parsed.data.sectionId !== undefined && parsed.data.sectionId !== existing.sectionId;
+      if (triedChangingProject || triedChangingSection) {
+        return jsonError(
+          c,
+          400,
+          'VALIDATION_ERROR',
+          'Không thể đổi dự án hoặc phân mục riêng lẻ cho công việc con. Hãy tách thành việc độc lập trước.',
+        );
+      }
+    }
+
+    if (nextParentTaskId === null) {
+      const ownerErr = await assertProjectAndSectionOwnership(
+        user.id,
+        nextProjectId,
+        nextSectionId,
+      );
+      if (ownerErr) {
+        return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+      }
     }
 
     const completedPatch =
@@ -414,7 +600,9 @@ export function createTaskRoutes(db: SolvaDb) {
       .update(tasks)
       .set({
         ...parsed.data,
-        ...(nextProjectId === null ? { sectionId: null } : {}),
+        parentTaskId: nextParentTaskId,
+        projectId: nextProjectId,
+        sectionId: nextSectionId,
         ...completedPatch,
         updatedAt: new Date(),
       })
@@ -425,13 +613,36 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
-    return c.json({ task: toTaskDto(updated) });
+    if (
+      nextParentTaskId === null &&
+      (nextProjectId !== existing.projectId || nextSectionId !== existing.sectionId)
+    ) {
+      await db
+        .update(tasks)
+        .set({
+          projectId: nextProjectId,
+          sectionId: nextSectionId,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(tasks.userId, user.id), eq(tasks.parentTaskId, id)));
+    }
+
+    return c.json({ task: await enrichSingleTaskDto(db, user.id, updated) });
   });
 
   app.patch('/tasks/:id/toggle', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const body = (await c.req.json().catch(() => null)) as { isCompleted?: boolean } | null;
+    const rawBody = await c.req.json().catch(() => ({}));
+    const parsed = toggleTaskSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu cập nhật trạng thái không hợp lệ.',
+      );
+    }
 
     const existingRows = await db
       .select()
@@ -444,14 +655,17 @@ export function createTaskRoutes(db: SolvaDb) {
     }
 
     const nextCompleted =
-      typeof body?.isCompleted === 'boolean' ? body.isCompleted : !existing.isCompleted;
+      typeof parsed.data.isCompleted === 'boolean'
+        ? parsed.data.isCompleted
+        : !existing.isCompleted;
 
+    const now = new Date();
     const [updated] = await db
       .update(tasks)
       .set({
         isCompleted: nextCompleted,
-        completedAt: nextCompleted ? new Date() : null,
-        updatedAt: new Date(),
+        completedAt: nextCompleted ? now : null,
+        updatedAt: now,
       })
       .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
       .returning();
@@ -460,7 +674,45 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
-    return c.json({ task: toTaskDto(updated) });
+    let affectedSubtaskIds: string[] = [];
+    if (existing.parentTaskId === null) {
+      if (nextCompleted && parsed.data.cascadeSubtasks !== false) {
+        const completedSubs = await db
+          .update(tasks)
+          .set({ isCompleted: true, completedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              eq(tasks.parentTaskId, id),
+              eq(tasks.isCompleted, false),
+            ),
+          )
+          .returning({ id: tasks.id });
+        affectedSubtaskIds = completedSubs.map((s) => s.id);
+      } else if (
+        !nextCompleted &&
+        parsed.data.restoreSubtaskIds &&
+        parsed.data.restoreSubtaskIds.length > 0
+      ) {
+        const restoredSubs = await db
+          .update(tasks)
+          .set({ isCompleted: false, completedAt: null, updatedAt: now })
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              eq(tasks.parentTaskId, id),
+              inArray(tasks.id, parsed.data.restoreSubtaskIds),
+            ),
+          )
+          .returning({ id: tasks.id });
+        affectedSubtaskIds = restoredSubs.map((s) => s.id);
+      }
+    }
+
+    return c.json({
+      task: await enrichSingleTaskDto(db, user.id, updated),
+      affectedSubtaskIds,
+    } satisfies ToggleTaskResponseDto);
   });
 
   app.delete('/tasks/:id', async (c) => {
