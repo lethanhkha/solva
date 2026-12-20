@@ -135,7 +135,7 @@ export function useTaskMutations() {
         method: 'PATCH',
         body: JSON.stringify({ isCompleted, cascadeSubtasks, restoreSubtaskIds }),
       }),
-    onMutate: async ({ id, isCompleted }) => {
+    onMutate: async ({ id, isCompleted, cascadeSubtasks, restoreSubtaskIds }) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
       await queryClient.cancelQueries({ queryKey: ['projects'] });
 
@@ -150,23 +150,146 @@ export function useTaskMutations() {
       let affectedParentId: string | null = null;
       let wasCompleted: boolean | null = null;
 
+      for (const [, data] of previousTaskQueries) {
+        if (Array.isArray(data)) {
+          const found = data.find((t) => t.id === id);
+          if (found) {
+            affectedProjectId = found.projectId;
+            affectedParentId = found.parentTaskId;
+            wasCompleted = found.isCompleted;
+            break;
+          }
+        } else if (data && data.id === id) {
+          affectedProjectId = data.projectId;
+          affectedParentId = data.parentTaskId;
+          wasCompleted = data.isCompleted;
+          break;
+        }
+      }
+
+      let parentTask: TaskDto | null = null;
+      if (affectedParentId) {
+        for (const [, data] of previousTaskQueries) {
+          if (Array.isArray(data)) {
+            const foundParent = data.find((t) => t.id === affectedParentId);
+            if (foundParent) {
+              parentTask = foundParent;
+              break;
+            }
+          } else if (data && data.id === affectedParentId) {
+            parentTask = data;
+            break;
+          }
+        }
+      }
+
+      const subtaskDelta =
+        affectedParentId && wasCompleted !== null && wasCompleted !== isCompleted
+          ? isCompleted
+            ? 1
+            : -1
+          : 0;
+      const nextParentSubDone = parentTask
+        ? Math.max(0, Math.min(parentTask.subtaskCount, parentTask.completedSubtaskCount + subtaskDelta))
+        : 0;
+      const parentAutoCompleted = Boolean(
+        parentTask &&
+          isCompleted &&
+          !parentTask.isCompleted &&
+          parentTask.subtaskCount > 0 &&
+          nextParentSubDone === parentTask.subtaskCount,
+      );
+      const parentAutoReopened = Boolean(parentTask && !isCompleted && parentTask.isCompleted);
+
+      const getUpdatedParentSubDone = (t: TaskDto): number => {
+        if (isCompleted && cascadeSubtasks !== false) return t.subtaskCount;
+        if (!isCompleted && restoreSubtaskIds !== undefined) {
+          return Math.max(0, t.completedSubtaskCount - restoreSubtaskIds.length);
+        }
+        if (!isCompleted && cascadeSubtasks !== false) return 0;
+        return t.completedSubtaskCount;
+      };
+
+      const mapListTask = (t: TaskDto): TaskDto => {
+        if (t.id === id) {
+          return !affectedParentId
+            ? { ...t, isCompleted, completedSubtaskCount: getUpdatedParentSubDone(t) }
+            : { ...t, isCompleted };
+        }
+        if (affectedParentId && t.id === affectedParentId) {
+          const nextSubDone = Math.max(
+            0,
+            Math.min(t.subtaskCount, t.completedSubtaskCount + subtaskDelta),
+          );
+          const nextParentCompleted = parentAutoCompleted
+            ? true
+            : parentAutoReopened
+              ? false
+              : t.isCompleted;
+          return {
+            ...t,
+            isCompleted: nextParentCompleted,
+            completedSubtaskCount: nextSubDone,
+          };
+        }
+        return t;
+      };
+
       for (const [key, data] of previousTaskQueries) {
-        if (!Array.isArray(data)) continue;
-        const found = data.find((t) => t.id === id);
-        if (found) {
-          affectedProjectId = found.projectId;
-          affectedParentId = found.parentTaskId;
-          wasCompleted = found.isCompleted;
+        if (!Array.isArray(data)) {
+          if (data && key[1] === 'detail') {
+            if (data.id === id) {
+              queryClient.setQueryData<TaskDto>(
+                key,
+                !affectedParentId
+                  ? { ...data, isCompleted, completedSubtaskCount: getUpdatedParentSubDone(data) }
+                  : { ...data, isCompleted },
+              );
+            } else if (affectedParentId && data.id === affectedParentId) {
+              queryClient.setQueryData<TaskDto>(key, {
+                ...data,
+                isCompleted: parentAutoCompleted
+                  ? true
+                  : parentAutoReopened
+                    ? false
+                    : data.isCompleted,
+                completedSubtaskCount: Math.max(
+                  0,
+                  Math.min(data.subtaskCount, data.completedSubtaskCount + subtaskDelta),
+                ),
+              });
+            }
+          }
+          continue;
         }
 
         const scope = key[1];
         if (scope === 'subtasks') {
           const parentKeyId = key[2];
-          if (parentKeyId === id && isCompleted) {
-            queryClient.setQueryData<TaskDto[]>(
-              key,
-              data.map((t) => ({ ...t, isCompleted: true })),
-            );
+          if (parentKeyId === id) {
+            if (isCompleted && cascadeSubtasks !== false) {
+              queryClient.setQueryData<TaskDto[]>(
+                key,
+                data.map((t) => ({ ...t, isCompleted: true })),
+              );
+            } else if (!isCompleted && restoreSubtaskIds !== undefined) {
+              queryClient.setQueryData<TaskDto[]>(
+                key,
+                data.map((t) =>
+                  restoreSubtaskIds.includes(t.id) ? { ...t, isCompleted: false } : t,
+                ),
+              );
+            } else if (!isCompleted && cascadeSubtasks !== false) {
+              queryClient.setQueryData<TaskDto[]>(
+                key,
+                data.map((t) => ({ ...t, isCompleted: false })),
+              );
+            } else {
+              queryClient.setQueryData<TaskDto[]>(
+                key,
+                data.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
+              );
+            }
           } else {
             queryClient.setQueryData<TaskDto[]>(
               key,
@@ -178,67 +301,40 @@ export function useTaskMutations() {
 
         const includesCompleted = key[3] === true;
         if (scope === 'project' && includesCompleted) {
-          queryClient.setQueryData<TaskDto[]>(
-            key,
-            data.map((t) => (t.id === id ? { ...t, isCompleted } : t)),
-          );
+          queryClient.setQueryData<TaskDto[]>(key, data.map(mapListTask));
         } else if (scope === 'completed') {
           queryClient.setQueryData<TaskDto[]>(
             key,
-            isCompleted ? data : data.filter((t) => t.id !== id),
+            data.map(mapListTask).filter((t) => t.isCompleted),
           );
         } else {
           queryClient.setQueryData<TaskDto[]>(
             key,
-            isCompleted ? data.filter((t) => t.id !== id) : data,
+            data.map(mapListTask).filter((t) => !t.isCompleted),
           );
         }
       }
 
-      if (affectedParentId && wasCompleted !== null && wasCompleted !== isCompleted) {
-        const delta = isCompleted ? 1 : -1;
-        for (const [key, data] of previousTaskQueries) {
-          if (Array.isArray(data)) {
-            queryClient.setQueryData<TaskDto[]>(
-              key,
-              data.map((t) =>
-                t.id === affectedParentId
-                  ? {
-                      ...t,
-                      completedSubtaskCount: Math.max(
-                        0,
-                        Math.min(t.subtaskCount, t.completedSubtaskCount + delta),
-                      ),
-                    }
-                  : t,
-              ),
-            );
-          } else if (data && key[1] === 'detail' && data.id === affectedParentId) {
-            queryClient.setQueryData<TaskDto>(key, {
-              ...data,
-              completedSubtaskCount: Math.max(
-                0,
-                Math.min(data.subtaskCount, data.completedSubtaskCount + delta),
-              ),
-            });
-          }
-        }
-      }
+      const targetProjectId = affectedProjectId ?? parentTask?.projectId ?? null;
+      const projectCompletedDelta =
+        !affectedParentId && wasCompleted !== null && wasCompleted !== isCompleted
+          ? isCompleted
+            ? 1
+            : -1
+          : affectedParentId && parentAutoCompleted
+            ? 1
+            : affectedParentId && parentAutoReopened
+              ? -1
+              : 0;
 
-      if (
-        !affectedParentId &&
-        affectedProjectId &&
-        wasCompleted !== null &&
-        wasCompleted !== isCompleted
-      ) {
-        const delta = isCompleted ? 1 : -1;
+      if (targetProjectId && projectCompletedDelta !== 0) {
         for (const [key, projs] of previousProjectQueries) {
           if (!projs) continue;
           queryClient.setQueryData<ProjectDto[]>(
             key,
             projs.map((p) =>
-              p.id === affectedProjectId
-                ? { ...p, completedTasks: Math.max(0, p.completedTasks + delta) }
+              p.id === targetProjectId
+                ? { ...p, completedTasks: Math.max(0, p.completedTasks + projectCompletedDelta) }
                 : p,
             ),
           );

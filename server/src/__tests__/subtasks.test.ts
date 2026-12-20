@@ -309,4 +309,133 @@ describe('Subtasks API — Migration, Depth, Sync, Surgical Undo & Isolation', (
     });
     expect(invalidComboRes.status).toBe(400);
   });
+
+  it('auto-completes/reopens parent when subtasks change and cascades un-done to all subtasks on direct parent uncheck', async () => {
+    const projRes = await app.request('/api/v1/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ name: 'Sync Project', color: '#2563EB', icon: 'folder' }),
+    });
+    const { project } = (await projRes.json()) as { project: ProjectDto };
+
+    const parentRes = await app.request('/api/v1/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({
+        title: 'Parent Sync Task',
+        projectId: project.id,
+        subtasks: ['Subtask 1', 'Subtask 2'],
+      }),
+    });
+    expect(parentRes.status).toBe(201);
+    const { task: parent } = (await parentRes.json()) as { task: TaskDto };
+
+    const subsRes = await app.request(`/api/v1/tasks/${parent.id}/subtasks`, {
+      headers: { Cookie: cookieA },
+    });
+    const { subtasks } = (await subsRes.json()) as { subtasks: TaskDto[] };
+    const sub1 = subtasks[0]!;
+    const sub2 = subtasks[1]!;
+
+    // Scenario 1: Complete sub1 -> parent stays incomplete; complete sub2 -> parent auto-completes
+    await app.request(`/api/v1/tasks/${sub1.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+    const afterSub1Res = await app.request(`/api/v1/tasks/${parent.id}`, {
+      headers: { Cookie: cookieA },
+    });
+    const { task: afterSub1 } = (await afterSub1Res.json()) as { task: TaskDto };
+    expect(afterSub1.isCompleted).toBe(false);
+    expect(afterSub1.completedSubtaskCount).toBe(1);
+
+    await app.request(`/api/v1/tasks/${sub2.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+    const afterSub2Res = await app.request(`/api/v1/tasks/${parent.id}`, {
+      headers: { Cookie: cookieA },
+    });
+    const { task: afterSub2 } = (await afterSub2Res.json()) as { task: TaskDto };
+    expect(afterSub2.isCompleted).toBe(true);
+    expect(afterSub2.completedSubtaskCount).toBe(2);
+
+    const projsAfterDoneRes = await app.request('/api/v1/projects', {
+      headers: { Cookie: cookieA },
+    });
+    const { projects: projsAfterDone } = (await projsAfterDoneRes.json()) as {
+      projects: ProjectDto[];
+    };
+    const syncedProj = projsAfterDone.find((p) => p.id === project.id)!;
+    expect(syncedProj.completedTasks).toBe(1);
+
+    // Scenario 2: Reopen sub2 while parent is completed -> parent auto-reopens
+    await app.request(`/api/v1/tasks/${sub2.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: false }),
+    });
+    const afterReopenSub2Res = await app.request(`/api/v1/tasks/${parent.id}`, {
+      headers: { Cookie: cookieA },
+    });
+    const { task: afterReopenSub2 } = (await afterReopenSub2Res.json()) as { task: TaskDto };
+    expect(afterReopenSub2.isCompleted).toBe(false);
+    expect(afterReopenSub2.completedSubtaskCount).toBe(1);
+
+    // Scenario 3: Complete all subtasks again (parent auto-completes), then directly uncheck parent (no restoreSubtaskIds)
+    await app.request(`/api/v1/tasks/${sub2.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+    const directUncheckRes = await app.request(`/api/v1/tasks/${parent.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: false }),
+    });
+    expect(directUncheckRes.status).toBe(200);
+    const { task: afterDirectUncheck } = (await directUncheckRes.json()) as ToggleTaskResponseDto;
+    expect(afterDirectUncheck.isCompleted).toBe(false);
+    expect(afterDirectUncheck.completedSubtaskCount).toBe(0);
+
+    const subsAfterDirectUncheckRes = await app.request(`/api/v1/tasks/${parent.id}/subtasks`, {
+      headers: { Cookie: cookieA },
+    });
+    const { subtasks: subsAfterDirectUncheck } = (await subsAfterDirectUncheckRes.json()) as {
+      subtasks: TaskDto[];
+    };
+    expect(subsAfterDirectUncheck.every((s) => !s.isCompleted)).toBe(true);
+
+    // Scenario 4: Tick sub1 -> tick parent (cascades sub2) -> directly uncheck parent -> both sub1 & sub2 become incomplete
+    await app.request(`/api/v1/tasks/${sub1.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+    await app.request(`/api/v1/tasks/${parent.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+    await app.request(`/api/v1/tasks/${parent.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: false }),
+    });
+
+    const finalParentRes = await app.request(`/api/v1/tasks/${parent.id}`, {
+      headers: { Cookie: cookieA },
+    });
+    const { task: finalParent } = (await finalParentRes.json()) as { task: TaskDto };
+    expect(finalParent.isCompleted).toBe(false);
+    expect(finalParent.completedSubtaskCount).toBe(0);
+
+    const finalSubsRes = await app.request(`/api/v1/tasks/${parent.id}/subtasks`, {
+      headers: { Cookie: cookieA },
+    });
+    const { subtasks: finalSubs } = (await finalSubsRes.json()) as { subtasks: TaskDto[] };
+    expect(finalSubs.every((s) => !s.isCompleted)).toBe(true);
+  });
 });

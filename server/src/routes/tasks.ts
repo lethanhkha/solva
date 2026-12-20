@@ -689,23 +689,72 @@ export function createTaskRoutes(db: SolvaDb) {
           )
           .returning({ id: tasks.id });
         affectedSubtaskIds = completedSubs.map((s) => s.id);
-      } else if (
-        !nextCompleted &&
-        parsed.data.restoreSubtaskIds &&
-        parsed.data.restoreSubtaskIds.length > 0
-      ) {
-        const restoredSubs = await db
+      } else if (!nextCompleted) {
+        if (parsed.data.restoreSubtaskIds !== undefined) {
+          if (parsed.data.restoreSubtaskIds.length > 0) {
+            const restoredSubs = await db
+              .update(tasks)
+              .set({ isCompleted: false, completedAt: null, updatedAt: now })
+              .where(
+                and(
+                  eq(tasks.userId, user.id),
+                  eq(tasks.parentTaskId, id),
+                  inArray(tasks.id, parsed.data.restoreSubtaskIds),
+                ),
+              )
+              .returning({ id: tasks.id });
+            affectedSubtaskIds = restoredSubs.map((s) => s.id);
+          }
+        } else if (parsed.data.cascadeSubtasks !== false) {
+          const reopenedSubs = await db
+            .update(tasks)
+            .set({ isCompleted: false, completedAt: null, updatedAt: now })
+            .where(
+              and(
+                eq(tasks.userId, user.id),
+                eq(tasks.parentTaskId, id),
+                eq(tasks.isCompleted, true),
+              ),
+            )
+            .returning({ id: tasks.id });
+          affectedSubtaskIds = reopenedSubs.map((s) => s.id);
+        }
+      }
+    } else {
+      if (nextCompleted) {
+        const [remainingRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tasks)
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              eq(tasks.parentTaskId, existing.parentTaskId),
+              eq(tasks.isCompleted, false),
+            ),
+          );
+        if (Number(remainingRow?.count ?? 0) === 0) {
+          await db
+            .update(tasks)
+            .set({ isCompleted: true, completedAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(tasks.id, existing.parentTaskId),
+                eq(tasks.userId, user.id),
+                eq(tasks.isCompleted, false),
+              ),
+            );
+        }
+      } else {
+        await db
           .update(tasks)
           .set({ isCompleted: false, completedAt: null, updatedAt: now })
           .where(
             and(
+              eq(tasks.id, existing.parentTaskId),
               eq(tasks.userId, user.id),
-              eq(tasks.parentTaskId, id),
-              inArray(tasks.id, parsed.data.restoreSubtaskIds),
+              eq(tasks.isCompleted, true),
             ),
-          )
-          .returning({ id: tasks.id });
-        affectedSubtaskIds = restoredSubs.map((s) => s.id);
+          );
       }
     }
 
