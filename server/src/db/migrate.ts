@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../lib/loadEnv.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ export async function runMigrations(conn: DbConnection): Promise<void> {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const databaseUrl =
-    process.env.DATABASE_URL ?? 'postgresql://solva:solva_dev_password@localhost:5432/solva_db';
+    process.env.DATABASE_URL ?? 'postgresql://solva:solva_dev_password@localhost:5434/solva_db';
   const conn = await createDbConnection(databaseUrl);
   try {
     await runMigrations(conn);
