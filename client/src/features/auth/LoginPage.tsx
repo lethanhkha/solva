@@ -14,6 +14,7 @@ export function LoginPage() {
   const { loginMutation } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [website, setWebsite] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export function LoginPage() {
     e.preventDefault();
     setErrorMsg(null);
     setFieldErrors({});
-    const parsed = loginSchema.safeParse({ email, password });
+    const parsed = loginSchema.safeParse({ email, password, website });
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
       setFieldErrors({
@@ -45,6 +46,18 @@ export function LoginPage() {
   return (
     <AuthLayout title="Solva" subtitle="Đăng nhập vào không gian làm việc">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div className="sr-only" aria-hidden="true">
+          <label htmlFor="login-website">Website</label>
+          <input
+            id="login-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </div>
         <Input
           id="login-email"
           label="Email"

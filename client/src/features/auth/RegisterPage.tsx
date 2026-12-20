@@ -14,6 +14,7 @@ export function RegisterPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [website, setWebsite] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     fullName?: string;
@@ -26,7 +27,7 @@ export function RegisterPage() {
     e.preventDefault();
     setErrorMsg(null);
     setFieldErrors({});
-    const parsed = registerSchema.safeParse({ fullName, email, password });
+    const parsed = registerSchema.safeParse({ fullName, email, password, website });
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
       setFieldErrors({
@@ -48,6 +49,18 @@ export function RegisterPage() {
   return (
     <AuthLayout title="Tạo tài khoản Solva" subtitle="Bắt đầu quản lý việc & dự án gọn gàng">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div className="sr-only" aria-hidden="true">
+          <label htmlFor="register-website">Website</label>
+          <input
+            id="register-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </div>
         <Input
           id="register-name"
           label="Họ và tên"
