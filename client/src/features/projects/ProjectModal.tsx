@@ -84,6 +84,7 @@ export function ProjectModal({ open, onClose, editingProject, onCreated }: Proje
               <button
                 key={c.value}
                 type="button"
+                aria-pressed={color === c.value}
                 aria-label={`Chọn màu ${c.name}`}
                 onClick={() => setColor(c.value)}
                 className={cn(
@@ -105,6 +106,7 @@ export function ProjectModal({ open, onClose, editingProject, onCreated }: Proje
               <button
                 key={ic}
                 type="button"
+                aria-pressed={icon === ic}
                 aria-label={`Chọn biểu tượng ${ic}`}
                 onClick={() => setIcon(ic)}
                 className={cn(

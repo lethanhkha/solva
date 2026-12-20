@@ -9,7 +9,7 @@ import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
 import { cn } from '../../lib/cn.js';
-import { formatTodayHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
+import { formatTodayHeading, formatUpcomingDateHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
 import { useProjects } from '../projects/useProjects.js';
 import { InlineQuickAdd } from './InlineQuickAdd.js';
 import { TaskItem } from './TaskItem.js';
@@ -50,6 +50,7 @@ const PRIORITY_FILTERS: Array<{ value: TaskPriority | 'all'; label: string }> = 
   { value: 1, label: 'P1' },
   { value: 2, label: 'P2' },
   { value: 3, label: 'P3' },
+  { value: 4, label: 'P4' },
 ];
 
 export function SmartViewPage({ view }: SmartViewPageProps) {
@@ -99,7 +100,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || view !== 'inbox') return;
+    if (!over || active.id === over.id || view !== 'inbox' || priorityFilter !== 'all') return;
 
     const oldIdx = todayTasks.findIndex((t) => t.id === active.id);
     const newIdx = todayTasks.findIndex((t) => t.id === over.id);
@@ -156,6 +157,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                     <button
                       key={String(f.value)}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setPriorityFilter(f.value)}
                       className={cn(
                         'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
@@ -209,7 +211,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           </div>
         )}
 
-        {!isLoading && !isError && filteredTasks.length === 0 && (
+        {!isLoading && !isError && tasks.length === 0 && (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-12 text-center">
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sidebar)] text-[var(--text-muted)]">
               <EmptyIcon className="h-5 w-5 stroke-[1.5]" />
@@ -234,6 +236,30 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
             )}
           </div>
         )}
+
+        {!isLoading &&
+          !isError &&
+          priorityFilter !== 'all' &&
+          tasks.length > 0 &&
+          filteredTasks.length === 0 && (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center">
+              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                Không có công việc mức P{priorityFilter}
+              </h2>
+              <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">
+                Danh sách hiện tại không có công việc nào ở mức ưu tiên P{priorityFilter}.
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-4"
+                onClick={() => setPriorityFilter('all')}
+              >
+                Hiển thị tất cả
+              </Button>
+            </div>
+          )}
 
         {!isLoading && !isError && view === 'today' && (overdueTasks.length > 0 || todayTasks.length > 0) && (
           <LayoutGroup id="today-tasks-flow">
@@ -307,7 +333,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                     onToggle={handleToggle}
                     onSelect={setSelectedTask}
                     onDelete={handleDelete}
-                    sortable
+                    sortable={priorityFilter === 'all'}
                     allowSubtasks
                   />
                 ))}
@@ -320,8 +346,9 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           <div className="space-y-5">
             {upcomingGroups.map(([dateKey, groupTasks]) => (
               <section key={dateKey} className="space-y-2">
-                <h2 className="font-mono-tabular text-[13px] font-semibold text-[var(--text-secondary)]">
-                  {dateKey.split('-').reverse().join('/')} ({groupTasks.length})
+                <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">
+                  {formatUpcomingDateHeading(dateKey)} (
+                  <span className="font-mono-tabular">{groupTasks.length}</span>)
                 </h2>
                 <div className="space-y-1.5">
                   {groupTasks.map((task) => (
@@ -356,7 +383,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           </div>
         )}
 
-        {!isLoading && !isError && (view === 'today' || view === 'inbox') && filteredTasks.length > 0 && (
+        {!isLoading && !isError && (view === 'today' || view === 'inbox') && priorityFilter === 'all' && (
           <InlineQuickAdd
             defaultDueDate={view === 'today' ? getTodayIsoDate() : null}
             placeholder={view === 'today' ? 'Thêm việc cho hôm nay...' : 'Thêm nhanh vào Inbox...'}

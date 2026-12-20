@@ -1,4 +1,4 @@
-import { PRIORITY_LABELS, createTaskSchema, type TaskPriority } from '@solva/shared';
+import { createTaskSchema, type TaskPriority } from '@solva/shared';
 import { ListPlus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -7,6 +7,7 @@ import { Modal } from '../../components/ui/Modal.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
+import { PriorityPicker } from './PriorityPicker.js';
 import { useTaskMutations } from './useTasks.js';
 
 export function QuickAddModal() {
@@ -96,7 +97,9 @@ export function QuickAddModal() {
         <div>
           <input
             ref={titleInputRef}
+            id="quickadd-title"
             type="text"
+            aria-label="Tên công việc cần làm"
             placeholder="Tên công việc cần làm..."
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -107,7 +110,9 @@ export function QuickAddModal() {
 
         <div>
           <textarea
+            id="quickadd-description"
             rows={2}
+            aria-label="Ghi chú ngắn"
             placeholder="Ghi chú ngắn (tùy chọn)..."
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -214,52 +219,48 @@ export function QuickAddModal() {
         )}
 
         <div className="space-y-2.5">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                Dự án
-              </label>
-              <select
-                value={projectId}
-                onChange={(e) => {
-                  setProjectId(e.target.value);
-                  setSectionId('');
-                }}
-                className="h-8 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              >
-                <option value="">Inbox (Chưa phân loại)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label
+              htmlFor="quickadd-project"
+              className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+            >
+              Dự án
+            </label>
+            <select
+              id="quickadd-project"
+              value={projectId}
+              onChange={(e) => {
+                setProjectId(e.target.value);
+                setSectionId('');
+              }}
+              className="h-8 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+            >
+              <option value="">Inbox (Chưa phân loại)</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                Mức ưu tiên
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)}
-                className="h-8 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              >
-                {([1, 2, 3, 4] as const).map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_LABELS[p]}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
+              Mức ưu tiên
+            </span>
+            <PriorityPicker value={priority} onChange={setPriority} />
           </div>
 
           {projectId && (
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
+              <label
+                htmlFor="quickadd-section"
+                className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+              >
                 Phân mục
               </label>
               <select
+                id="quickadd-section"
                 value={sectionId}
                 onChange={(e) => setSectionId(e.target.value)}
                 className="h-8 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
@@ -275,11 +276,15 @@ export function QuickAddModal() {
           )}
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
+            <label
+              htmlFor="quickadd-due-date"
+              className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+            >
               Hạn chót
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
               <input
+                id="quickadd-due-date"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}

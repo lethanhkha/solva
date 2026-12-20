@@ -36,3 +36,24 @@ export function formatTodayHeading(): string {
     month: 'long',
   }).format(new Date());
 }
+
+export function formatUpcomingDateHeading(isoDate: string): string {
+  if (isoDate === 'Chưa có ngày') return 'Chưa có ngày';
+  const parts = isoDate.split('-').map(Number);
+  const [y, m, d] = parts;
+  if (!y || !m || !d) return isoDate;
+
+  const date = new Date(y, m - 1, d);
+  const formatted = new Intl.DateTimeFormat('vi-VN', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+  }).format(date);
+  const capitalized = formatted.charAt(0).toUpperCase() + formatted.slice(1);
+
+  const today = getTodayIsoDate();
+  const tomorrow = getTomorrowIsoDate();
+  if (isoDate === today) return `Hôm nay · ${capitalized}`;
+  if (isoDate === tomorrow) return `Ngày mai · ${capitalized}`;
+  return capitalized;
+}

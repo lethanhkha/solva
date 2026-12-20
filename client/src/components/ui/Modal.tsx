@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { useFocusTrap } from '../../lib/useFocusTrap.js';
 
 interface ModalProps {
   open: boolean;
@@ -11,14 +12,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, title, children, maxWidthClass = 'max-w-lg' }: ModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, open, onClose);
 
   return (
     <AnimatePresence>
@@ -35,11 +30,13 @@ export function Modal({ open, onClose, title, children, maxWidthClass = 'max-w-l
           aria-label={title}
         >
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
             initial={{ opacity: 0, scale: 0.97, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 6 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`max-h-[90vh] w-full overflow-y-auto ${maxWidthClass} rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-float)]`}
+            className={`max-h-[90vh] w-full overflow-y-auto ${maxWidthClass} rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-float)] focus:outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">

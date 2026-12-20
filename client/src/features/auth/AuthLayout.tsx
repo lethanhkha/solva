@@ -11,7 +11,7 @@ interface AuthLayoutProps {
 const PREVIEW_TASKS = [
   { title: 'Hoàn thiện báo cáo tuần 1', project: 'Công việc', color: '#2563EB', done: true },
   { title: 'Ôn tập đề TOEIC Part 5', project: 'TOEIC', color: '#059669', done: false },
-  { title: 'Chốt giao diện Solva v2.0', project: 'Solva', color: '#7C3AED', done: false },
+  { title: 'Chuẩn bị slide họp khách hàng', project: 'Dự án', color: '#7C3AED', done: false },
 ];
 
 export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {

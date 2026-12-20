@@ -17,16 +17,16 @@ interface SubtaskListProps {
 }
 
 const PRIORITY_BORDER: Record<number, string> = {
-  1: 'border-[#DC2626] hover:bg-[var(--danger-soft)]',
-  2: 'border-[#D97706] hover:bg-[var(--warning-soft)]',
-  3: 'border-[#2563EB] hover:bg-[var(--accent-soft)]',
+  1: 'border-[var(--status-danger)] hover:bg-[var(--danger-soft)]',
+  2: 'border-[var(--status-warning)] hover:bg-[var(--warning-soft)]',
+  3: 'border-[var(--status-info)] hover:bg-[var(--accent-soft)]',
   4: 'border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
 };
 
 const PRIORITY_DOT: Record<number, string> = {
-  1: 'bg-[#DC2626]',
-  2: 'bg-[#D97706]',
-  3: 'bg-[#2563EB]',
+  1: 'bg-[var(--status-danger)]',
+  2: 'bg-[var(--status-warning)]',
+  3: 'bg-[var(--status-info)]',
 };
 
 function SubtaskRow({
@@ -66,7 +66,7 @@ function SubtaskRow({
         <button
           type="button"
           aria-label="Kéo để sắp xếp việc con"
-          className="hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover/sub:opacity-100 sm:inline-flex"
+          className="hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover/sub:opacity-100 focus-visible:opacity-100 group-focus-within/sub:opacity-100 sm:inline-flex"
           {...attributes}
           {...listeners}
         >
@@ -80,7 +80,7 @@ function SubtaskRow({
           }
           onClick={() => onToggle(subtask)}
           className={cn(
-            'flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors cursor-pointer',
+            'relative flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors before:absolute before:-inset-3 before:content-[\'\'] sm:before:-inset-1.5 cursor-pointer',
             subtask.isCompleted
               ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
               : PRIORITY_BORDER[subtask.priority] ?? PRIORITY_BORDER[4],
@@ -135,7 +135,7 @@ function SubtaskRow({
           onClick={() => onDelete(subtask)}
           title="Xóa việc con"
           aria-label={`Xóa ${subtask.title}`}
-          className="rounded p-0.5 text-[var(--text-muted)] opacity-100 transition-opacity sm:opacity-0 sm:group-hover/sub:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
+          className="relative rounded p-0.5 text-[var(--text-muted)] opacity-100 transition-opacity before:absolute before:-inset-2 before:content-[''] sm:opacity-0 sm:group-hover/sub:opacity-100 focus-visible:opacity-100 group-focus-within/sub:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
         >
           <Trash2 className="h-3 w-3" />
         </button>

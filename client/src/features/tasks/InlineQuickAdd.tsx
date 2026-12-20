@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/ui/Button.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
+import { PriorityPicker } from './PriorityPicker.js';
 import { useTaskMutations } from './useTasks.js';
 
 interface InlineQuickAddProps {
@@ -121,17 +122,7 @@ export function InlineQuickAdd({
               Hôm nay
             </Button>
           )}
-          <select
-            aria-label="Mức ưu tiên"
-            value={priority}
-            onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)}
-            className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-secondary)]"
-          >
-            <option value={4}>P4 Thường</option>
-            <option value={3}>P3 Thấp</option>
-            <option value={2}>P2 TB</option>
-            <option value={1}>P1 Cao</option>
-          </select>
+          <PriorityPicker value={priority} onChange={setPriority} compact />
         </div>
 
         <div className="flex items-center gap-1.5">

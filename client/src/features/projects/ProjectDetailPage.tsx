@@ -1,6 +1,6 @@
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import type { ProjectDto, TaskDto, TaskPriority } from '@solva/shared';
+import type { ProjectDto, SectionDto, TaskDto, TaskPriority } from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -8,16 +8,19 @@ import {
   ArchiveRestore,
   ChevronRight,
   FolderOpen,
+  MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
-import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
+import { Modal } from '../../components/ui/Modal.js';
+import { ProjectPageSkeleton } from '../../components/ui/Skeleton.js';
+import { ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { InlineQuickAdd } from '../tasks/InlineQuickAdd.js';
 import { TaskItem } from '../tasks/TaskItem.js';
@@ -52,10 +55,32 @@ export function ProjectDetailPage() {
 
   const [editingProject, setEditingProject] = useState<ProjectDto | null>(null);
   const [deletingProject, setDeletingProject] = useState<ProjectDto | null>(null);
+  const [deletingSection, setDeletingSection] = useState<SectionDto | null>(null);
+  const [deleteSectionError, setDeleteSectionError] = useState<string | null>(null);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const [addingSection, setAddingSection] = useState(false);
   const [newSectionName, setNewSectionName] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
   const [completedOpenOverride, setCompletedOpenOverride] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
+        setProjectMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProjectMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [projectMenuOpen]);
 
   const filteredTasks = useMemo(() => {
     if (priorityFilter === 'all') return tasks;
@@ -95,26 +120,55 @@ export function ProjectDetailPage() {
 
   const handleToggleArchive = async () => {
     if (!project) return;
-    await updateProject.mutateAsync({ id: project.id, isArchived: !project.isArchived });
-    showToast({
-      message: project.isArchived
-        ? `Đã khôi phục dự án "${project.name}"`
-        : `Đã lưu trữ dự án "${project.name}"`,
-    });
+    try {
+      await updateProject.mutateAsync({ id: project.id, isArchived: !project.isArchived });
+      showToast({
+        message: project.isArchived
+          ? `Đã khôi phục dự án "${project.name}"`
+          : `Đã lưu trữ dự án "${project.name}"`,
+      });
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof ApiClientError ? err.message : 'Không thể cập nhật trạng thái lưu trữ.',
+        variant: 'error',
+      });
+    }
   };
 
   const handleCreateSection = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = newSectionName.trim();
     if (!trimmed) return;
-    await createSection.mutateAsync(trimmed);
-    setNewSectionName('');
-    setAddingSection(false);
+    try {
+      await createSection.mutateAsync(trimmed);
+      setNewSectionName('');
+      setAddingSection(false);
+    } catch (err) {
+      showToast({
+        message: err instanceof ApiClientError ? err.message : 'Không thể tạo phân mục mới.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleConfirmDeleteSection = async () => {
+    if (!deletingSection) return;
+    setDeleteSectionError(null);
+    try {
+      await deleteSection.mutateAsync(deletingSection.id);
+      showToast({ message: `Đã xóa phân mục "${deletingSection.name}"` });
+      setDeletingSection(null);
+    } catch (err) {
+      setDeleteSectionError(
+        err instanceof ApiClientError ? err.message : 'Không thể xóa phân mục.',
+      );
+    }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (!over || active.id === over.id || priorityFilter !== 'all') return;
 
     const activeTask = pendingTasks.find((t) => t.id === active.id);
     const overTask = pendingTasks.find((t) => t.id === over.id);
@@ -148,7 +202,7 @@ export function ProjectDetailPage() {
   if (projectsLoading || tasksLoading) {
     return (
       <AppShell pageTitle="Dự án">
-        <TaskListSkeleton rows={5} />
+        <ProjectPageSkeleton />
       </AppShell>
     );
   }
@@ -192,7 +246,7 @@ export function ProjectDetailPage() {
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-[22px] font-bold tracking-tight text-[var(--text-primary)]">
+                  <h1 className="text-[24px] font-bold tracking-tight text-[var(--text-primary)]">
                     {project.name}
                   </h1>
                   {project.isArchived && (
@@ -213,12 +267,13 @@ export function ProjectDetailPage() {
                 aria-label="Lọc theo mức độ ưu tiên"
                 className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
-                {(['all', 1, 2, 3] as const).map((val) => {
+                {(['all', 1, 2, 3, 4] as const).map((val) => {
                   const active = priorityFilter === val;
                   return (
                     <button
                       key={String(val)}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setPriorityFilter(val)}
                       className={cn(
                         'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
@@ -240,45 +295,79 @@ export function ProjectDetailPage() {
                 })}
               </div>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                title="Sửa dự án"
-                aria-label="Sửa dự án"
-                onClick={() => setEditingProject(project)}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                title={project.isArchived ? 'Khôi phục dự án' : 'Lưu trữ dự án'}
-                aria-label={project.isArchived ? 'Khôi phục dự án' : 'Lưu trữ dự án'}
-                onClick={handleToggleArchive}
-              >
-                {project.isArchived ? (
-                  <ArchiveRestore className="h-3.5 w-3.5" />
-                ) : (
-                  <Archive className="h-3.5 w-3.5" />
+              <div ref={projectMenuRef} className="relative">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  title="Tùy chọn dự án"
+                  aria-label="Tùy chọn dự án"
+                  aria-haspopup="menu"
+                  aria-expanded={projectMenuOpen}
+                  onClick={() => setProjectMenuOpen((v) => !v)}
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+                {projectMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Hành động dự án"
+                    className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-float)]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        setEditingProject(project);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                      <span>Sửa dự án</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        void handleToggleArchive();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      {project.isArchived ? (
+                        <>
+                          <ArchiveRestore className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Khôi phục dự án</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <span>Lưu trữ dự án</span>
+                        </>
+                      )}
+                    </button>
+                    <div className="my-1 border-t border-[var(--border-subtle)]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        setDeletingProject(project);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--status-danger)] hover:bg-[var(--danger-soft)] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Xóa dự án</span>
+                    </button>
+                  </div>
                 )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                title="Xóa dự án"
-                aria-label="Xóa dự án"
-                className="text-[var(--status-danger)] hover:bg-red-50 hover:text-[var(--status-danger)]"
-                onClick={() => setDeletingProject(project)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              </div>
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
+                className="hidden lg:inline-flex"
                 onClick={() => openQuickAdd({ projectId: project.id })}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -287,7 +376,7 @@ export function ProjectDetailPage() {
             </div>
           </div>
 
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
             <motion.div
               className="h-full rounded-full"
               initial={false}
@@ -310,7 +399,7 @@ export function ProjectDetailPage() {
           </div>
         )}
 
-        {!isError && filteredTasks.length === 0 && sections.length === 0 && (
+        {!isError && tasks.length === 0 && sections.length === 0 && (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-12 text-center">
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sidebar)] text-[var(--text-muted)]">
               <FolderOpen className="h-5 w-5 stroke-[1.5]" />
@@ -319,7 +408,7 @@ export function ProjectDetailPage() {
               Dự án chưa có công việc nào
             </h2>
             <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">
-              Thêm công việc đầu tiên hoặc chia nhỏ dự án thành các phân mục (Sections).
+              Thêm công việc đầu tiên hoặc chia nhỏ dự án thành các phân mục.
             </p>
             <div className="mt-4 flex gap-2">
               <Button
@@ -337,9 +426,30 @@ export function ProjectDetailPage() {
                 size="sm"
                 onClick={() => setAddingSection(true)}
               >
-                + Thêm phân mục
+                <Plus className="h-3.5 w-3.5" />
+                Thêm phân mục
               </Button>
             </div>
+          </div>
+        )}
+
+        {!isError && priorityFilter !== 'all' && tasks.length > 0 && filteredTasks.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Không có công việc mức P{priorityFilter}
+            </h2>
+            <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">
+              Dự án này hiện không có công việc nào ở mức ưu tiên P{priorityFilter}.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="mt-4"
+              onClick={() => setPriorityFilter('all')}
+            >
+              Hiển thị tất cả
+            </Button>
           </div>
         )}
 
@@ -362,7 +472,7 @@ export function ProjectDetailPage() {
                       }
                       onSelect={setSelectedTask}
                       onDelete={deleteTaskWithUndo}
-                      sortable
+                      sortable={priorityFilter === 'all'}
                       allowSubtasks
                     />
                   ))}
@@ -399,8 +509,11 @@ export function ProjectDetailPage() {
                       type="button"
                       title="Xóa phân mục"
                       aria-label={`Xóa phân mục ${section.name}`}
-                      onClick={() => deleteSection.mutate(section.id)}
-                      className="rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
+                      onClick={() => {
+                        setDeleteSectionError(null);
+                        setDeletingSection(section);
+                      }}
+                      className="relative rounded p-1.5 text-[var(--text-muted)] opacity-100 transition-opacity before:absolute before:-inset-1.5 before:content-[''] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -427,7 +540,7 @@ export function ProjectDetailPage() {
                             }
                             onSelect={setSelectedTask}
                             onDelete={deleteTaskWithUndo}
-                            sortable
+                            sortable={priorityFilter === 'all'}
                             allowSubtasks
                           />
                         ))}
@@ -500,6 +613,7 @@ export function ProjectDetailPage() {
           <section className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
             <button
               type="button"
+              aria-expanded={showCompleted}
               onClick={() => setCompletedOpenOverride(!showCompleted)}
               className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
@@ -564,6 +678,46 @@ export function ProjectDetailPage() {
           navigate('/today', { replace: true });
         }}
       />
+
+      <Modal
+        open={Boolean(deletingSection)}
+        onClose={() => setDeletingSection(null)}
+        title="Xác nhận xóa phân mục"
+        maxWidthClass="max-w-md"
+      >
+        {deletingSection && (
+          <div className="space-y-4">
+            <p className="text-[14px] text-[var(--text-secondary)]">
+              Bạn sắp xóa phân mục{' '}
+              <strong className="text-[var(--text-primary)]">{deletingSection.name}</strong>. Các
+              công việc bên trong phân mục này vẫn được giữ nguyên và chuyển về danh sách chung của
+              dự án.
+            </p>
+            {deleteSectionError && (
+              <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]">
+                {deleteSectionError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setDeletingSection(null)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={deleteSection.isPending}
+                onClick={() => void handleConfirmDeleteSection()}
+              >
+                {deleteSection.isPending ? 'Đang xóa...' : 'Xóa phân mục'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </AppShell>
   );
 }

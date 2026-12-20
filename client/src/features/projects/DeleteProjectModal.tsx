@@ -2,6 +2,7 @@ import type { ProjectDto } from '@solva/shared';
 import { useState } from 'react';
 import { Button } from '../../components/ui/Button.js';
 import { Modal } from '../../components/ui/Modal.js';
+import { ApiClientError } from '../../lib/apiClient.js';
 import { useProjectMutations } from './useProjects.js';
 
 interface DeleteProjectModalProps {
@@ -13,15 +14,21 @@ interface DeleteProjectModalProps {
 export function DeleteProjectModal({ project, onClose, onDeleted }: DeleteProjectModalProps) {
   const { deleteProject } = useProjectMutations();
   const [mode, setMode] = useState<'move_to_inbox' | 'delete_tasks'>('move_to_inbox');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!project) return null;
 
   const pendingTasksCount = Math.max(0, project.totalTasks - project.completedTasks);
 
   const handleConfirm = async () => {
-    await deleteProject.mutateAsync({ id: project.id, mode });
-    onClose();
-    onDeleted();
+    setErrorMsg(null);
+    try {
+      await deleteProject.mutateAsync({ id: project.id, mode });
+      onClose();
+      onDeleted();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể xóa dự án. Vui lòng thử lại.');
+    }
   };
 
   return (
@@ -66,6 +73,12 @@ export function DeleteProjectModal({ project, onClose, onDeleted }: DeleteProjec
                 </span>
               </span>
             </label>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]">
+            {errorMsg}
           </div>
         )}
 

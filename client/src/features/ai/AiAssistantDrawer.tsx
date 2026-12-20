@@ -16,6 +16,7 @@ import { Button } from '../../components/ui/Button.js';
 import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
+import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useProjects } from '../projects/useProjects.js';
 
 interface EditableProposedTask extends AiProposedTaskDto {
@@ -46,21 +47,15 @@ export function AiAssistantDrawer() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+
+  useFocusTrap(drawerRef, aiDrawerOpen, () => setAiDrawerOpen(false));
 
   const statusQuery = useQuery({
     queryKey: ['ai', 'status'],
     queryFn: () => apiRequest<AiStatusDto>('/ai/status'),
     staleTime: 60_000,
   });
-
-  useEffect(() => {
-    if (!aiDrawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAiDrawerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aiDrawerOpen, setAiDrawerOpen]);
 
   const parseMutation = useMutation({
     mutationFn: (payload: { message: string; today: string; history: AiChatMessage[] }) =>
@@ -164,44 +159,6 @@ export function AiAssistantDrawer() {
 
   return (
     <>
-      {/* Desktop Floating Chatbot Launcher Button */}
-      <motion.button
-        type="button"
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.94 }}
-        onClick={() => setAiDrawerOpen(!aiDrawerOpen)}
-        aria-label={aiDrawerOpen ? 'Đóng trợ lý Solva AI' : 'Mở trợ lý Solva AI'}
-        title="Trợ lý Solva AI (A)"
-        className="fixed bottom-6 right-6 z-40 hidden h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--accent-primary)] text-white shadow-[var(--shadow-float)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer lg:flex"
-      >
-        <AnimatePresence mode="wait" initial={false}>
-          {aiDrawerOpen ? (
-            <motion.span
-              key="close"
-              initial={{ rotate: -90, opacity: 0, scale: 0.7 }}
-              animate={{ rotate: 0, opacity: 1, scale: 1 }}
-              exit={{ rotate: 90, opacity: 0, scale: 0.7 }}
-              transition={{ duration: 0.16 }}
-            >
-              <X className="h-5 w-5" />
-            </motion.span>
-          ) : (
-            <motion.span
-              key="open"
-              initial={{ rotate: 90, opacity: 0, scale: 0.7 }}
-              animate={{ rotate: 0, opacity: 1, scale: 1 }}
-              exit={{ rotate: -90, opacity: 0, scale: 0.7 }}
-              transition={{ duration: 0.16 }}
-            >
-              <Sparkles className="h-5 w-5" />
-            </motion.span>
-          )}
-        </AnimatePresence>
-        {statusQuery.data?.enabled && !aiDrawerOpen && (
-          <span className="absolute right-0.5 top-0.5 h-3 w-3 rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--status-success)]" />
-        )}
-      </motion.button>
-
       {/* Floating Chatbot Window (Desktop) / Bottom Sheet (Mobile) */}
       <AnimatePresence>
         {aiDrawerOpen && (
@@ -217,6 +174,8 @@ export function AiAssistantDrawer() {
             />
 
             <motion.section
+              ref={drawerRef}
+              tabIndex={-1}
               initial={{ opacity: 0, scale: 0.92, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.92, y: 16 }}
@@ -225,14 +184,16 @@ export function AiAssistantDrawer() {
               role="dialog"
               aria-modal="true"
               aria-label="Chatbot Solva AI"
-              className="fixed bottom-0 left-0 right-0 z-50 flex h-[86vh] flex-col overflow-hidden rounded-t-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-float)] lg:bottom-[88px] lg:left-auto lg:right-6 lg:h-[min(580px,calc(100vh-120px))] lg:w-[400px] lg:rounded-2xl"
+              className="fixed bottom-0 left-0 right-0 z-50 flex h-[86vh] flex-col overflow-hidden rounded-t-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-float)] focus:outline-none lg:bottom-6 lg:left-auto lg:right-6 lg:h-[min(580px,calc(100vh-48px))] lg:w-[400px] lg:rounded-2xl"
             >
               {/* Chat Header */}
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
                 <div className="flex items-center gap-2.5">
                   <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
                     <Bot className="h-4 w-4 stroke-[1.9]" />
-                    <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-surface)] bg-[var(--status-success)]" />
+                    {statusQuery.data?.enabled && (
+                      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-surface)] bg-[var(--status-success)]" />
+                    )}
                   </div>
                   <div>
                     <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
@@ -276,7 +237,7 @@ export function AiAssistantDrawer() {
               <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--bg-canvas)] p-3.5">
                 {statusQuery.data && !statusQuery.data.enabled && (
                   <div className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-[12px] text-[var(--warning-text)]">
-                    Máy chủ chưa cấu hình <code className="font-mono-tabular">AI_API_KEY</code>.
+                    Tính năng trợ lý AI hiện chưa được kích hoạt trên máy chủ.
                   </div>
                 )}
 
@@ -542,6 +503,7 @@ export function AiAssistantDrawer() {
                     ref={promptInputRef}
                     rows={2}
                     autoFocus
+                    aria-label="Nhắn ghi chú cho Solva AI"
                     placeholder="Nhắn ghi chú (Enter gửi, Shift+Enter xuống dòng)..."
                     value={input}
                     onChange={(e) => setInput(e.target.value)}

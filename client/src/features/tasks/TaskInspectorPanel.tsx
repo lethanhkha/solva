@@ -1,13 +1,14 @@
-import { PRIORITY_LABELS, updateTaskSchema, type TaskDto, type TaskPriority } from '@solva/shared';
+import { updateTaskSchema, type TaskDto, type TaskPriority } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { ApiClientError, apiRequest } from '../../lib/apiClient.js';
-import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
+import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
+import { PriorityPicker } from './PriorityPicker.js';
 import { SubtaskList } from './SubtaskList.js';
 import { useTaskDetail, useTaskMutations } from './useTasks.js';
 
@@ -26,11 +27,18 @@ export function TaskInspectorPanel() {
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const syncedTaskIdRef = useRef<string | null>(null);
 
   const { data: sections = [] } = useSections(projectId || undefined);
 
   useEffect(() => {
-    if (!activeTask) return;
+    if (!activeTask) {
+      syncedTaskIdRef.current = null;
+      return;
+    }
+    if (syncedTaskIdRef.current === activeTask.id) return;
+    syncedTaskIdRef.current = activeTask.id;
     setTitle(activeTask.title);
     setDescription(activeTask.description);
     setProjectId(activeTask.projectId ?? '');
@@ -40,20 +48,21 @@ export function TaskInspectorPanel() {
     setErrorMsg(null);
   }, [activeTask]);
 
-  useEffect(() => {
-    if (!selectedTask) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedTask(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedTask, setSelectedTask]);
+  const isDirty = useMemo(() => {
+    if (!activeTask) return false;
+    return (
+      title !== activeTask.title ||
+      description !== activeTask.description ||
+      projectId !== (activeTask.projectId ?? '') ||
+      sectionId !== (activeTask.sectionId ?? '') ||
+      dueDate !== (activeTask.dueDate ?? '') ||
+      priority !== activeTask.priority
+    );
+  }, [activeTask, title, description, projectId, sectionId, dueDate, priority]);
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!activeTask) return;
-    setErrorMsg(null);
-    const payload = activeTask.parentTaskId
+  const buildPayload = useCallback(() => {
+    if (!activeTask) return null;
+    return activeTask.parentTaskId
       ? {
           title,
           description,
@@ -68,6 +77,49 @@ export function TaskInspectorPanel() {
           dueDate: dueDate || null,
           priority,
         };
+  }, [activeTask, title, description, projectId, sectionId, dueDate, priority]);
+
+  const handleRequestClose = useCallback(async () => {
+    if (!activeTask) {
+      setSelectedTask(null);
+      return;
+    }
+    if (!isDirty) {
+      setSelectedTask(null);
+      return;
+    }
+    if (updateTask.isPending) return;
+
+    const payload = buildPayload();
+    if (!payload) {
+      setSelectedTask(null);
+      return;
+    }
+    const parsed = updateTaskSchema.safeParse(payload);
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message ?? 'Dữ liệu chưa hợp lệ. Vui lòng kiểm tra trước khi đóng.');
+      return;
+    }
+
+    try {
+      await updateTask.mutateAsync({ id: activeTask.id, ...parsed.data });
+      showToast({ message: 'Đã tự động lưu thay đổi' });
+      setSelectedTask(null);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể lưu thay đổi.');
+    }
+  }, [activeTask, isDirty, updateTask, buildPayload, showToast, setSelectedTask]);
+
+  useFocusTrap(panelRef, Boolean(activeTask), () => {
+    void handleRequestClose();
+  });
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeTask) return;
+    setErrorMsg(null);
+    const payload = buildPayload();
+    if (!payload) return;
     const parsed = updateTaskSchema.safeParse(payload);
     if (!parsed.success) {
       setErrorMsg(parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ.');
@@ -129,9 +181,11 @@ export function TaskInspectorPanel() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           className="fixed inset-0 z-50 flex justify-end bg-[var(--bg-overlay)]"
-          onClick={() => setSelectedTask(null)}
+          onClick={() => void handleRequestClose()}
         >
           <motion.aside
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -139,7 +193,7 @@ export function TaskInspectorPanel() {
             role="dialog"
             aria-modal="true"
             aria-label="Chi tiết công việc"
-            className="flex h-full w-full max-w-[420px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-drawer)]"
+            className="flex h-full w-full max-w-[420px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-drawer)] focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
@@ -158,7 +212,7 @@ export function TaskInspectorPanel() {
               </Button>
               <button
                 type="button"
-                onClick={() => setSelectedTask(null)}
+                onClick={() => void handleRequestClose()}
                 aria-label="Đóng chi tiết công việc"
                 className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
               >
@@ -202,17 +256,23 @@ export function TaskInspectorPanel() {
             >
               <div className="space-y-4">
                 <input
+                  id="inspector-title"
                   type="text"
+                  aria-label="Tiêu đề công việc"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[15px] font-semibold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
 
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <label
+                    htmlFor="inspector-description"
+                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                  >
                     Ghi chú
                   </label>
                   <textarea
+                    id="inspector-description"
                     rows={4}
                     placeholder="Thêm ghi chú chi tiết..."
                     value={description}
@@ -249,10 +309,14 @@ export function TaskInspectorPanel() {
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className={projectId ? undefined : 'sm:col-span-2'}>
-                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <label
+                      htmlFor="inspector-project"
+                      className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
                       Dự án
                     </label>
                     <select
+                      id="inspector-project"
                       value={projectId}
                       disabled={Boolean(activeTask.parentTaskId)}
                       onChange={(e) => {
@@ -272,10 +336,14 @@ export function TaskInspectorPanel() {
 
                   {projectId && (
                     <div>
-                      <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <label
+                        htmlFor="inspector-section"
+                        className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      >
                         Phân mục
                       </label>
                       <select
+                        id="inspector-section"
                         value={sectionId}
                         disabled={Boolean(activeTask.parentTaskId)}
                         onChange={(e) => setSectionId(e.target.value)}
@@ -298,11 +366,15 @@ export function TaskInspectorPanel() {
                 )}
 
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <label
+                    htmlFor="inspector-due-date"
+                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                  >
                     Hạn chót
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <input
+                      id="inspector-due-date"
                       type="date"
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
@@ -333,27 +405,10 @@ export function TaskInspectorPanel() {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Mức ưu tiên
-                  </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {([1, 2, 3, 4] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        title={PRIORITY_LABELS[p]}
-                        onClick={() => setPriority(p)}
-                        className={cn(
-                          'h-8 rounded-md border text-[12px] font-medium transition-colors cursor-pointer',
-                          priority === p
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
-                        )}
-                      >
-                        P{p}
-                      </button>
-                    ))}
-                  </div>
+                  </span>
+                  <PriorityPicker value={priority} onChange={setPriority} />
                 </div>
 
                 {errorMsg && (
@@ -374,7 +429,7 @@ export function TaskInspectorPanel() {
                   Xóa việc
                 </Button>
                 <div className="flex gap-2">
-                  <Button type="button" variant="secondary" onClick={() => setSelectedTask(null)}>
+                  <Button type="button" variant="secondary" onClick={() => void handleRequestClose()}>
                     Đóng
                   </Button>
                   <Button type="submit" variant="primary" disabled={updateTask.isPending}>

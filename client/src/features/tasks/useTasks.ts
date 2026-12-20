@@ -289,6 +289,9 @@ export function useTaskMutations() {
       invalidateAll();
       showToast({ message: `Đã dời ${res.updatedCount} công việc sang hôm nay` });
     },
+    onError: () => {
+      showToast({ message: 'Không thể dời lịch công việc quá hạn.', variant: 'error' });
+    },
   });
 
   const reorderTask = useMutation({
@@ -297,6 +300,38 @@ export function useTaskMutations() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
+    onMutate: async (payload) => {
+      await queryClient.cancelQueries({ queryKey: ['tasks'] });
+      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+        queryKey: ['tasks'],
+      });
+      for (const [key, data] of previousTaskQueries) {
+        if (!Array.isArray(data)) continue;
+        const hasTask = data.some((t) => t.id === payload.taskId);
+        if (!hasTask) continue;
+        const updated = data
+          .map((t) =>
+            t.id === payload.taskId
+              ? {
+                  ...t,
+                  position: payload.position,
+                  sectionId: payload.sectionId !== undefined ? payload.sectionId : t.sectionId,
+                }
+              : t,
+          )
+          .sort((a, b) => a.position - b.position);
+        queryClient.setQueryData<TaskDto[]>(key, updated);
+      }
+      return { previousTaskQueries };
+    },
+    onError: (_err, _payload, ctx) => {
+      if (ctx) {
+        for (const [key, data] of ctx.previousTaskQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+      showToast({ message: 'Không thể sắp xếp lại công việc. Đã hoàn tác.', variant: 'error' });
+    },
     onSettled: invalidateAll,
   });
 

@@ -56,6 +56,8 @@ export function useAuth() {
   return {
     user: meQuery.data ?? null,
     isLoading: meQuery.isLoading,
+    isError: meQuery.isError,
+    refetch: meQuery.refetch,
     loginMutation,
     registerMutation,
     logoutMutation,

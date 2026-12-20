@@ -18,6 +18,10 @@ interface WorkspaceContextValue {
   setCommandPaletteOpen: (open: boolean) => void;
   aiDrawerOpen: boolean;
   setAiDrawerOpen: (open: boolean) => void;
+  projectModalOpen: boolean;
+  setProjectModalOpen: (open: boolean) => void;
+  shortcutsHelpOpen: boolean;
+  setShortcutsHelpOpen: (open: boolean) => void;
   selectedTask: TaskDto | null;
   setSelectedTask: (task: TaskDto | null) => void;
   showToast: (toast: Omit<ToastData, 'id'>) => void;
@@ -30,8 +34,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [quickAddDefaults, setQuickAddDefaults] = useState<QuickAddDefaults>({});
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null);
-  const [toast, setToast] = useState<ToastData | null>(null);
+  const [toasts, setToasts] = useState<ToastData[]>([]);
 
   const openQuickAdd = useCallback((defaults: QuickAddDefaults = {}) => {
     const resolved: QuickAddDefaults = { ...defaults };
@@ -52,7 +58,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const showToast = useCallback((data: Omit<ToastData, 'id'>) => {
-    setToast({ ...data, id: String(Date.now()) });
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => {
+      const next = [...prev, { ...data, id }];
+      if (next.length <= 3) return next;
+      const nonActionIdx = next.findIndex((t) => !t.actionLabel);
+      if (nonActionIdx >= 0) {
+        return next.filter((_, i) => i !== nonActionIdx);
+      }
+      return next.slice(next.length - 3);
+    });
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   useEffect(() => {
@@ -71,21 +90,46 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'q') {
+      const hasOpenModal =
+        quickAddOpen ||
+        commandPaletteOpen ||
+        aiDrawerOpen ||
+        Boolean(selectedTask) ||
+        projectModalOpen ||
+        shortcutsHelpOpen ||
+        Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+
+      if (isInput || hasOpenModal || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key.toLowerCase() === 'q') {
         e.preventDefault();
         openQuickAdd({});
         return;
       }
 
-      if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a') {
+      if (e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setAiDrawerOpen(true);
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsHelpOpen(true);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openQuickAdd]);
+  }, [
+    openQuickAdd,
+    quickAddOpen,
+    commandPaletteOpen,
+    aiDrawerOpen,
+    selectedTask,
+    projectModalOpen,
+    shortcutsHelpOpen,
+  ]);
 
   return (
     <WorkspaceContext.Provider
@@ -98,13 +142,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setCommandPaletteOpen,
         aiDrawerOpen,
         setAiDrawerOpen,
+        projectModalOpen,
+        setProjectModalOpen,
+        shortcutsHelpOpen,
+        setShortcutsHelpOpen,
         selectedTask,
         setSelectedTask,
         showToast,
       }}
     >
       {children}
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toasts={toasts} onDismiss={dismissToast} />
     </WorkspaceContext.Provider>
   );
 }

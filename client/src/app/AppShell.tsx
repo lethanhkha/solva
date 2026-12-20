@@ -18,7 +18,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
 import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
@@ -26,12 +26,14 @@ import { useAuth } from '../features/auth/useAuth.js';
 import { ProjectModal } from '../features/projects/ProjectModal.js';
 import { useProjects } from '../features/projects/useProjects.js';
 import { CommandPalette } from '../features/search/CommandPalette.js';
+import { ShortcutsModal } from '../features/search/ShortcutsModal.js';
 import { QuickAddModal } from '../features/tasks/QuickAddModal.js';
 import { TaskInspectorPanel } from '../features/tasks/TaskInspectorPanel.js';
 import { useTasks } from '../features/tasks/useTasks.js';
 import { cn } from '../lib/cn.js';
 import { getTodayIsoDate } from '../lib/dateUtils.js';
 import { useTheme } from '../lib/theme.js';
+import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useWorkspace } from './WorkspaceContext.js';
 
 interface AppShellProps {
@@ -82,7 +84,14 @@ function MiniProgressRing({
 
 export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const { user, logoutMutation } = useAuth();
-  const { openQuickAdd, setCommandPaletteOpen, setAiDrawerOpen } = useWorkspace();
+  const {
+    openQuickAdd,
+    setCommandPaletteOpen,
+    setAiDrawerOpen,
+    projectModalOpen,
+    setProjectModalOpen,
+    showToast,
+  } = useWorkspace();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { data: allProjects = [] } = useProjects(true);
   const { data: inboxTasks = [] } = useTasks('inbox');
@@ -90,6 +99,8 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  useFocusTrap(mobileDrawerRef, mobileMenuOpen, () => setMobileMenuOpen(false));
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('solva_sidebar_open') !== 'false';
@@ -97,7 +108,6 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       return true;
     }
   });
-  const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
 
   const toggleDesktopSidebar = () => {
@@ -146,8 +156,12 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   ];
 
   const handleLogout = async () => {
-    await logoutMutation.mutateAsync();
-    navigate('/login', { replace: true });
+    try {
+      await logoutMutation.mutateAsync();
+      navigate('/login', { replace: true });
+    } catch {
+      showToast({ message: 'Không thể đăng xuất. Vui lòng thử lại.', variant: 'error' });
+    }
   };
 
   const sidebarContent = (
@@ -344,6 +358,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             <div className="mt-3">
               <button
                 type="button"
+                aria-expanded={showArchived}
                 onClick={() => setShowArchived((v) => !v)}
                 className="flex w-full items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
@@ -362,7 +377,14 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
                       key={p.id}
                       to={`/projects/${p.id}`}
                       onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-md px-2.5 py-1 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-2 rounded-md px-2.5 py-1 text-[12px] transition-colors',
+                          isActive
+                            ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-primary)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                        )
+                      }
                     >
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -451,7 +473,9 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           desktopSidebarOpen && 'border-r border-[var(--border-subtle)]',
         )}
       >
-        <div className="h-full w-[260px]">{sidebarContent}</div>
+        <div className="h-full w-[260px]" inert={!desktopSidebarOpen}>
+          {sidebarContent}
+        </div>
       </motion.aside>
 
       <AnimatePresence>
@@ -487,11 +511,16 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               aria-hidden="true"
             />
             <motion.aside
+              ref={mobileDrawerRef}
+              tabIndex={-1}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu điều hướng"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-50 w-[260px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]"
+              className="relative z-50 w-[260px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] focus:outline-none"
             >
               {sidebarContent}
             </motion.aside>
@@ -500,24 +529,24 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 lg:hidden">
+        <header className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Mở menu"
-            className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
           >
             <Menu className="h-5 w-5" />
           </button>
           <span className="truncate text-[14px] font-semibold text-[var(--text-primary)]">
             {pageTitle}
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
               {resolvedTheme === 'dark' ? (
                 <Sun className="h-4 w-4" />
@@ -529,7 +558,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Tìm kiếm"
-              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -542,7 +571,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       </div>
 
       {/* Mobile Floating Bottom Quick Bar */}
-      <div className="fixed bottom-3 left-4 right-4 z-30 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-float)] lg:hidden">
+      <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-30 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-float)] lg:hidden">
         <Button
           type="button"
           variant="primary"
@@ -571,6 +600,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       <QuickAddModal />
       <TaskInspectorPanel />
       <CommandPalette />
+      <ShortcutsModal />
       <AiAssistantDrawer />
     </div>
   );

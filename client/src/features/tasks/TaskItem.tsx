@@ -19,16 +19,16 @@ interface TaskItemProps {
 }
 
 const PRIORITY_BORDER: Record<number, string> = {
-  1: 'border-[#DC2626] hover:bg-[var(--danger-soft)]',
-  2: 'border-[#D97706] hover:bg-[var(--warning-soft)]',
-  3: 'border-[#2563EB] hover:bg-[var(--accent-soft)]',
+  1: 'border-[var(--status-danger)] hover:bg-[var(--danger-soft)]',
+  2: 'border-[var(--status-warning)] hover:bg-[var(--warning-soft)]',
+  3: 'border-[var(--status-info)] hover:bg-[var(--accent-soft)]',
   4: 'border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
 };
 
 const PRIORITY_DOT: Record<number, string> = {
-  1: 'bg-[#DC2626]',
-  2: 'bg-[#D97706]',
-  3: 'bg-[#2563EB]',
+  1: 'bg-[var(--status-danger)]',
+  2: 'bg-[var(--status-warning)]',
+  3: 'bg-[var(--status-info)]',
 };
 
 export function TaskItem({
@@ -116,7 +116,7 @@ export function TaskItem({
             <button
               type="button"
               aria-label="Kéo để sắp xếp"
-              className="mt-0.5 hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 sm:inline-flex"
+              className="mt-0.5 hidden shrink-0 cursor-grab text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 sm:inline-flex"
               {...attributes}
               {...listeners}
             >
@@ -127,12 +127,13 @@ export function TaskItem({
           {canHaveSubtasks && hasSubtasks && (
             <button
               type="button"
+              aria-expanded={expanded}
               onClick={() => {
                 setFocusSubtaskInput(false);
                 setExpanded((v) => !v);
               }}
               aria-label={expanded ? 'Thu gọn việc con' : 'Mở rộng việc con'}
-              className="mt-0.5 shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="relative mt-0.5 shrink-0 rounded p-0.5 text-[var(--text-muted)] before:absolute before:-inset-2 before:content-[''] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <ChevronRight
                 className={cn(
@@ -149,7 +150,7 @@ export function TaskItem({
           aria-label={task.isCompleted ? `Khôi phục ${task.title}` : `Hoàn thành ${task.title}`}
           onClick={handleCheckboxClick}
           className={cn(
-            'relative mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-200 cursor-pointer',
+            'relative mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors duration-200 before:absolute before:-inset-3 before:content-[\'\'] sm:before:-inset-1.5 cursor-pointer',
             visuallyDone
               ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
               : PRIORITY_BORDER[task.priority] ?? PRIORITY_BORDER[4],
@@ -192,20 +193,13 @@ export function TaskItem({
             <span
               className={cn(
                 'block text-[14px] font-medium leading-5 break-words transition-colors duration-300',
-                visuallyDone ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]',
+                visuallyDone
+                  ? 'text-[var(--text-muted)] line-through decoration-[var(--text-muted)]'
+                  : 'text-[var(--text-primary)]',
               )}
             >
               {task.title}
             </span>
-            {visuallyDone && (
-              <motion.span
-                aria-hidden="true"
-                initial={completing ? { scaleX: 0 } : { scaleX: 1 }}
-                animate={{ scaleX: 1 }}
-                transition={{ duration: 0.26, delay: completing ? 0.06 : 0, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-none absolute left-0 right-0 top-[10px] h-[1.5px] origin-left bg-[var(--text-muted)]"
-              />
-            )}
           </span>
 
           {task.parentTaskId && task.parentTitle && (
@@ -284,7 +278,7 @@ export function TaskItem({
             }}
             title="Thêm việc con"
             aria-label={`Thêm việc con cho ${task.title}`}
-            className="hidden rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity sm:inline-flex sm:group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
+            className="relative inline-flex rounded p-1 text-[var(--text-muted)] opacity-100 transition-opacity before:absolute before:-inset-2 before:content-[''] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
           >
             <ListPlus className="h-3.5 w-3.5" />
           </button>
@@ -324,7 +318,7 @@ export function TaskItem({
             onClick={() => onToggle(task)}
             title="Khôi phục"
             aria-label="Khôi phục công việc"
-            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
+            className="relative rounded p-1 text-[var(--text-muted)] before:absolute before:-inset-2 before:content-[''] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -336,7 +330,7 @@ export function TaskItem({
             onClick={() => onDelete(task)}
             title="Xóa"
             aria-label={`Xóa ${task.title}`}
-            className="rounded p-1 text-[var(--text-muted)] opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
+            className="relative rounded p-1 text-[var(--text-muted)] opacity-100 transition-opacity before:absolute before:-inset-2 before:content-[''] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
