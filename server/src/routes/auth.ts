@@ -106,15 +106,7 @@ export function createAuthRoutes(db: SolvaDb) {
       );
     }
 
-    const { email, password, website } = parsed.data;
-    if (website && website.trim().length > 0) {
-      return jsonError(
-        c,
-        400,
-        'VALIDATION_ERROR',
-        'Không thể xử lý yêu cầu. Vui lòng tải lại trang và thử lại.',
-      );
-    }
+    const { email, password } = parsed.data;
 
     const lockoutSeconds = checkLoginLockout(c, email);
     if (lockoutSeconds !== null) {
@@ -125,18 +117,40 @@ export function createAuthRoutes(db: SolvaDb) {
         429,
         'RATE_LIMITED',
         `Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${waitMinutes} phút.`,
+        { retryAfterSeconds: lockoutSeconds },
       );
     }
 
     const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
     const user = rows[0];
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      recordLoginFailure(c, email);
+      const failInfo = recordLoginFailure(c, email);
+      if (failInfo?.lockedSeconds) {
+        const waitMinutes = Math.max(1, Math.ceil(failInfo.lockedSeconds / 60));
+        c.header('Retry-After', String(failInfo.lockedSeconds));
+        return jsonError(
+          c,
+          429,
+          'RATE_LIMITED',
+          `Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${waitMinutes} phút.`,
+          { retryAfterSeconds: failInfo.lockedSeconds },
+        );
+      }
+      if (failInfo && failInfo.remainingAttempts <= 2) {
+        return jsonError(
+          c,
+          401,
+          'UNAUTHORIZED',
+          `Email hoặc mật khẩu không chính xác. Còn ${failInfo.remainingAttempts} lần thử trước khi tạm khóa.`,
+          { remainingAttempts: failInfo.remainingAttempts },
+        );
+      }
       return jsonError(
         c,
         401,
         'UNAUTHORIZED',
         'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+        failInfo ? { remainingAttempts: failInfo.remainingAttempts } : undefined,
       );
     }
 

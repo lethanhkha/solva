@@ -1,12 +1,18 @@
 import { loginSchema } from '@solva/shared';
-import { Eye, EyeOff } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Clock, Eye, EyeOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button.js';
 import { Input } from '../../components/ui/Input.js';
-import { getErrorMessage } from '../../lib/apiClient.js';
+import { ApiClientError, getErrorMessage } from '../../lib/apiClient.js';
 import { AuthLayout } from './AuthLayout.js';
 import { useAuth } from './useAuth.js';
+
+function formatCountdown(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -14,18 +20,34 @@ export function LoginPage() {
   const { loginMutation } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [website, setWebsite] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   const from = (location.state as { from?: string } | null)?.from ?? '/today';
 
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((prev) => {
+        if (prev <= 1) {
+          setErrorMsg(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (cooldownSeconds > 0) return;
+
     setErrorMsg(null);
     setFieldErrors({});
-    const parsed = loginSchema.safeParse({ email, password, website });
+    const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
       setFieldErrors({
@@ -39,6 +61,14 @@ export function LoginPage() {
       await loginMutation.mutateAsync(parsed.data);
       navigate(from, { replace: true });
     } catch (err) {
+      if (err instanceof ApiClientError && err.status === 429) {
+        const details = err.details as { retryAfterSeconds?: number } | undefined;
+        const retrySec =
+          typeof details?.retryAfterSeconds === 'number' && details.retryAfterSeconds > 0
+            ? Math.ceil(details.retryAfterSeconds)
+            : 60;
+        setCooldownSeconds(retrySec);
+      }
       setErrorMsg(getErrorMessage(err, 'Không thể đăng nhập lúc này. Vui lòng thử lại.'));
     }
   };
@@ -46,18 +76,6 @@ export function LoginPage() {
   return (
     <AuthLayout title="Solva" subtitle="Đăng nhập vào không gian làm việc">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div className="sr-only" aria-hidden="true">
-          <label htmlFor="login-website">Website</label>
-          <input
-            id="login-website"
-            name="website"
-            type="text"
-            tabIndex={-1}
-            autoComplete="off"
-            value={website}
-            onChange={(e) => setWebsite(e.target.value)}
-          />
-        </div>
         <Input
           id="login-email"
           label="Email"
@@ -97,19 +115,42 @@ export function LoginPage() {
           required
         />
 
-        {errorMsg && (
-          <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]">
-            {errorMsg}
+        {cooldownSeconds > 0 ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-md border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 py-2.5 text-[13px] text-[var(--warning-text)]"
+          >
+            <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="space-y-0.5">
+              <p>{errorMsg ?? 'Bạn thao tác quá nhanh hoặc nhập sai quá nhiều lần.'}</p>
+              <p className="font-semibold">
+                Mở khóa lại sau:{' '}
+                <span className="font-mono-tabular">{formatCountdown(cooldownSeconds)}</span>
+              </p>
+            </div>
           </div>
+        ) : (
+          errorMsg && (
+            <div
+              role="alert"
+              className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger-text)]"
+            >
+              {errorMsg}
+            </div>
+          )
         )}
 
         <Button
           type="submit"
           variant="primary"
           className="w-full"
-          disabled={loginMutation.isPending}
+          disabled={loginMutation.isPending || cooldownSeconds > 0}
         >
-          {loginMutation.isPending ? 'Đang đăng nhập...' : 'Đăng nhập'}
+          {cooldownSeconds > 0
+            ? `Thử lại sau ${formatCountdown(cooldownSeconds)}`
+            : loginMutation.isPending
+              ? 'Đang đăng nhập...'
+              : 'Đăng nhập'}
         </Button>
       </form>
 

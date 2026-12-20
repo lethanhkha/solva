@@ -170,7 +170,9 @@ export function createRateLimiter(options: {
     if (current.count >= options.maxRequests) {
       const retryAfterSec = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
       c.header('Retry-After', String(retryAfterSec));
-      return jsonError(c, 429, 'RATE_LIMITED', options.message);
+      return jsonError(c, 429, 'RATE_LIMITED', options.message, {
+        retryAfterSeconds: retryAfterSec,
+      });
     }
 
     current.count += 1;
@@ -220,8 +222,14 @@ export function checkLoginLockout(c: Context, email: string): number | null {
   return null;
 }
 
-export function recordLoginFailure(c: Context, email: string): void {
-  if (!shouldEnforceSecurity(c)) return;
+export interface LoginFailureResult {
+  failures: number;
+  remainingAttempts: number;
+  lockedSeconds: number | null;
+}
+
+export function recordLoginFailure(c: Context, email: string): LoginFailureResult | null {
+  if (!shouldEnforceSecurity(c)) return null;
   const now = Date.now();
   const key = getLoginLockKey(c, email);
   const existing = loginLockoutBuckets.get(key);
@@ -232,14 +240,20 @@ export function recordLoginFailure(c: Context, email: string): void {
       lockedUntil: 0,
       expiresAt: now + LOGIN_WINDOW_MS,
     });
-    return;
+    return {
+      failures: 1,
+      remainingAttempts: Math.max(0, LOGIN_MAX_FAILURES - 1),
+      lockedSeconds: null,
+    };
   }
 
   const nextFailures = existing.failures + 1;
   let lockedUntil = existing.lockedUntil;
+  let lockedSeconds: number | null = null;
   if (nextFailures >= LOGIN_MAX_FAILURES) {
     const multiplier = Math.min(4, nextFailures - LOGIN_MAX_FAILURES + 1);
     lockedUntil = now + LOGIN_LOCK_BASE_MS * multiplier;
+    lockedSeconds = Math.max(1, Math.ceil((lockedUntil - now) / 1000));
   }
 
   loginLockoutBuckets.set(key, {
@@ -247,6 +261,12 @@ export function recordLoginFailure(c: Context, email: string): void {
     lockedUntil,
     expiresAt: Math.max(existing.expiresAt, lockedUntil + LOGIN_WINDOW_MS),
   });
+
+  return {
+    failures: nextFailures,
+    remainingAttempts: Math.max(0, LOGIN_MAX_FAILURES - nextFailures),
+    lockedSeconds,
+  };
 }
 
 export function clearLoginFailures(c: Context, email: string): void {

@@ -33,7 +33,6 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Địa chỉ email không đúng định dạng.'),
   password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
-  website: z.string().max(200, 'Dữ liệu không hợp lệ.').optional(),
 });
 
 export const createProjectSchema = z.object({

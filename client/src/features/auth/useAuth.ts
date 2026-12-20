@@ -24,7 +24,7 @@ export function useAuth() {
   });
 
   const loginMutation = useMutation({
-    mutationFn: (payload: { email: string; password: string; website?: string }) =>
+    mutationFn: (payload: { email: string; password: string }) =>
       apiRequest<{ user: UserDto }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify(payload),

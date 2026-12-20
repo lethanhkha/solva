@@ -100,7 +100,7 @@ describe('Security Hardening (UUID, Headers, Wildcard Escape, Body Limit, Honeyp
     expect(res.status).toBe(413);
   });
 
-  it('Chặn bot điền trường Honeypot (website) ở /auth/register và /auth/login', async () => {
+  it('Chặn bot điền trường Honeypot (website) ở /auth/register', async () => {
     const regBot = await app.request('/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -112,17 +112,6 @@ describe('Security Hardening (UUID, Headers, Wildcard Escape, Body Limit, Honeyp
       }),
     });
     expect(regBot.status).toBe(400);
-
-    const loginBot = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'sec@solva.app',
-        password: 'password123',
-        website: 'https://spam.bot',
-      }),
-    });
-    expect(loginBot.status).toBe(400);
   });
 
   it('Chặn request thay đổi dữ liệu đến từ Origin lạ (CSRF protection)', async () => {
@@ -142,8 +131,8 @@ describe('Security Hardening (UUID, Headers, Wildcard Escape, Body Limit, Honeyp
     expect(body.error.code).toBe('FORBIDDEN');
   });
 
-  it('Khóa tạm đăng nhập (429) sau 5 lần nhập sai mật khẩu liên tiếp', async () => {
-    for (let i = 0; i < 5; i += 1) {
+  it('Cảnh báo số lần thử còn lại và khóa tạm (429 + retryAfterSeconds) sau 5 lần sai mật khẩu', async () => {
+    for (let i = 0; i < 4; i += 1) {
       const failRes = await app.request('/api/v1/auth/login', {
         method: 'POST',
         headers: {
@@ -157,7 +146,30 @@ describe('Security Hardening (UUID, Headers, Wildcard Escape, Body Limit, Honeyp
         }),
       });
       expect(failRes.status).toBe(401);
+      const failBody = (await failRes.json()) as {
+        error: { details?: { remainingAttempts?: number } };
+      };
+      expect(failBody.error.details?.remainingAttempts).toBe(4 - i);
     }
+
+    const fifthFailRes = await app.request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.99',
+        'x-test-enforce-security': '1',
+      },
+      body: JSON.stringify({
+        email: 'sec@solva.app',
+        password: 'wrong-password',
+      }),
+    });
+    expect(fifthFailRes.status).toBe(429);
+    const fifthBody = (await fifthFailRes.json()) as {
+      error: { code: string; details?: { retryAfterSeconds?: number } };
+    };
+    expect(fifthBody.error.code).toBe('RATE_LIMITED');
+    expect(fifthBody.error.details?.retryAfterSeconds).toBeGreaterThan(0);
 
     const lockedRes = await app.request('/api/v1/auth/login', {
       method: 'POST',
@@ -172,7 +184,10 @@ describe('Security Hardening (UUID, Headers, Wildcard Escape, Body Limit, Honeyp
       }),
     });
     expect(lockedRes.status).toBe(429);
-    const body = (await lockedRes.json()) as { error: { code: string } };
+    const body = (await lockedRes.json()) as {
+      error: { code: string; details?: { retryAfterSeconds?: number } };
+    };
     expect(body.error.code).toBe('RATE_LIMITED');
+    expect(body.error.details?.retryAfterSeconds).toBeGreaterThan(0);
   });
 });
