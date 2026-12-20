@@ -1,121 +1,154 @@
 import { z } from 'zod';
 import { PROJECT_ICONS } from './constants.js';
 
-const hexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Mã màu không hợp lệ');
+const hexColorSchema = z
+  .string()
+  .regex(/^#[0-9A-Fa-f]{6}$/, 'Mã màu dự án không hợp lệ.');
 const dateStringSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Định dạng ngày phải là YYYY-MM-DD');
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày hạn chót không hợp lệ. Vui lòng chọn lại từ lịch.');
+
+const uuidRefSchema = (label: string) =>
+  z.string().uuid(`Mã ${label} không hợp lệ. Vui lòng tải lại trang.`);
 
 export const registerSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email không hợp lệ').max(120),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Địa chỉ email không đúng định dạng.')
+    .max(120, 'Email tối đa 120 ký tự.'),
   password: z
     .string()
-    .min(6, 'Mật khẩu phải có ít nhất 6 ký tự')
-    .max(100, 'Mật khẩu tối đa 100 ký tự'),
+    .min(6, 'Mật khẩu cần có ít nhất 6 ký tự.')
+    .max(100, 'Mật khẩu tối đa 100 ký tự.'),
   fullName: z
     .string()
     .trim()
-    .min(1, 'Vui lòng nhập họ tên')
-    .max(80, 'Họ tên tối đa 80 ký tự'),
-  website: z.string().max(200).optional(),
+    .min(1, 'Vui lòng nhập họ và tên.')
+    .max(80, 'Họ và tên tối đa 80 ký tự.'),
+  website: z.string().max(200, 'Dữ liệu không hợp lệ.').optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email không hợp lệ'),
-  password: z.string().min(1, 'Vui lòng nhập mật khẩu'),
-  website: z.string().max(200).optional(),
+  email: z.string().trim().toLowerCase().email('Địa chỉ email không đúng định dạng.'),
+  password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
+  website: z.string().max(200, 'Dữ liệu không hợp lệ.').optional(),
 });
 
 export const createProjectSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'Tên dự án không được để trống')
-    .max(80, 'Tên dự án tối đa 80 ký tự'),
+    .min(1, 'Vui lòng nhập tên dự án.')
+    .max(80, 'Tên dự án tối đa 80 ký tự.'),
   color: hexColorSchema.default('#64748B'),
-  icon: z.enum(PROJECT_ICONS).default('folder'),
+  icon: z.enum(PROJECT_ICONS, { message: 'Biểu tượng dự án không hợp lệ.' }).default('folder'),
 });
 
 export const updateProjectSchema = z.object({
-  name: z.string().trim().min(1, 'Tên dự án không được để trống').max(80).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tên dự án.')
+    .max(80, 'Tên dự án tối đa 80 ký tự.')
+    .optional(),
   color: hexColorSchema.optional(),
-  icon: z.enum(PROJECT_ICONS).optional(),
-  isArchived: z.boolean().optional(),
-  position: z.number().finite().optional(),
+  icon: z.enum(PROJECT_ICONS, { message: 'Biểu tượng dự án không hợp lệ.' }).optional(),
+  isArchived: z.boolean({ message: 'Trạng thái lưu trữ không hợp lệ.' }).optional(),
+  position: z.number().finite('Vị trí sắp xếp không hợp lệ.').optional(),
 });
 
 export const createSectionSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, 'Tên phân mục không được để trống')
-    .max(80, 'Tên phân mục tối đa 80 ký tự'),
+    .min(1, 'Vui lòng nhập tên phân mục.')
+    .max(80, 'Tên phân mục tối đa 80 ký tự.'),
 });
 
 export const updateSectionSchema = z.object({
-  name: z.string().trim().min(1, 'Tên phân mục không được để trống').max(80).optional(),
-  position: z.number().finite().optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tên phân mục.')
+    .max(80, 'Tên phân mục tối đa 80 ký tự.')
+    .optional(),
+  position: z.number().finite('Vị trí sắp xếp không hợp lệ.').optional(),
 });
 
 export const createTaskSchema = z.object({
   title: z
     .string()
     .trim()
-    .min(1, 'Tiêu đề công việc không được để trống')
-    .max(200, 'Tiêu đề tối đa 200 ký tự'),
-  description: z.string().max(2000, 'Mô tả tối đa 2000 ký tự').default(''),
-  parentTaskId: z.string().uuid('ID công việc cha không hợp lệ').nullable().optional(),
-  projectId: z.string().uuid('ID dự án không hợp lệ').nullable().optional(),
-  sectionId: z.string().uuid('ID phân mục không hợp lệ').nullable().optional(),
+    .min(1, 'Vui lòng nhập tiêu đề công việc.')
+    .max(200, 'Tiêu đề công việc tối đa 200 ký tự.'),
+  description: z.string().max(2000, 'Mô tả công việc tối đa 2000 ký tự.').default(''),
+  parentTaskId: uuidRefSchema('công việc cha').nullable().optional(),
+  projectId: uuidRefSchema('dự án').nullable().optional(),
+  sectionId: uuidRefSchema('phân mục').nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
-  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
+  priority: z
+    .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
+      message: 'Mức độ ưu tiên không hợp lệ.',
+    })
+    .default(4),
   subtasks: z
     .array(
       z
         .string()
         .trim()
-        .min(1, 'Tên việc con không được để trống')
-        .max(200, 'Tên việc con tối đa 200 ký tự'),
+        .min(1, 'Vui lòng nhập tên công việc con.')
+        .max(200, 'Tên công việc con tối đa 200 ký tự.'),
     )
-    .max(20, 'Tối đa 20 việc con mỗi lượt')
+    .max(20, 'Chỉ có thể thêm tối đa 20 công việc con mỗi lượt.')
     .optional(),
 });
 
 export const updateTaskSchema = z.object({
-  title: z.string().trim().min(1, 'Tiêu đề không được để trống').max(200).optional(),
-  description: z.string().max(2000).optional(),
-  parentTaskId: z.string().uuid('ID công việc cha không hợp lệ').nullable().optional(),
-  projectId: z.string().uuid().nullable().optional(),
-  sectionId: z.string().uuid().nullable().optional(),
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tiêu đề công việc.')
+    .max(200, 'Tiêu đề công việc tối đa 200 ký tự.')
+    .optional(),
+  description: z.string().max(2000, 'Mô tả công việc tối đa 2000 ký tự.').optional(),
+  parentTaskId: uuidRefSchema('công việc cha').nullable().optional(),
+  projectId: uuidRefSchema('dự án').nullable().optional(),
+  sectionId: uuidRefSchema('phân mục').nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
-  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
-  isCompleted: z.boolean().optional(),
-  position: z.number().finite().optional(),
+  priority: z
+    .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
+      message: 'Mức độ ưu tiên không hợp lệ.',
+    })
+    .optional(),
+  isCompleted: z.boolean({ message: 'Trạng thái hoàn thành không hợp lệ.' }).optional(),
+  position: z.number().finite('Vị trí sắp xếp không hợp lệ.').optional(),
 });
 
 export const toggleTaskSchema = z.object({
-  isCompleted: z.boolean().optional(),
+  isCompleted: z.boolean({ message: 'Trạng thái hoàn thành không hợp lệ.' }).optional(),
   cascadeSubtasks: z.boolean().optional(),
-  restoreSubtaskIds: z.array(z.string().uuid()).max(200).optional(),
+  restoreSubtaskIds: z.array(uuidRefSchema('công việc con')).max(200).optional(),
 });
 
 export const reorderTaskSchema = z.object({
-  taskId: z.string().uuid(),
-  position: z.number().finite(),
-  sectionId: z.string().uuid().nullable().optional(),
+  taskId: uuidRefSchema('công việc'),
+  position: z.number().finite('Vị trí sắp xếp không hợp lệ.'),
+  sectionId: uuidRefSchema('phân mục').nullable().optional(),
 });
 
 export const aiChatMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
-  content: z.string().trim().min(1).max(2000),
+  content: z.string().trim().min(1, 'Nội dung tin nhắn không được để trống.').max(2000),
 });
 
 export const aiParseNoteSchema = z.object({
   message: z
     .string()
     .trim()
-    .min(1, 'Vui lòng nhập nội dung ghi chú')
-    .max(2000, 'Ghi chú tối đa 2000 ký tự'),
+    .min(1, 'Vui lòng nhập nội dung ghi chú.')
+    .max(2000, 'Ghi chú tối đa 2000 ký tự.'),
   today: dateStringSchema,
   history: z.array(aiChatMessageSchema).max(6).optional(),
 });
@@ -139,6 +172,6 @@ export const batchTaskItemSchema = createTaskSchema.extend({
 export const batchCreateTasksSchema = z.object({
   tasks: z
     .array(batchTaskItemSchema)
-    .min(1, 'Cần ít nhất 1 công việc')
-    .max(20, 'Tối đa 20 công việc mỗi lượt'),
+    .min(1, 'Cần có ít nhất 1 công việc để lưu.')
+    .max(20, 'Chỉ có thể thêm tối đa 20 công việc mỗi lượt.'),
 });

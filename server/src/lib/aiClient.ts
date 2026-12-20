@@ -206,7 +206,7 @@ export async function parseNoteWithAi(params: {
 }): Promise<AiParseResponseDto> {
   const providers = resolveProviders();
   if (providers.length === 0) {
-    throw new AiServiceError(503, 'Chưa cấu hình AI_API_KEY trên máy chủ.');
+    throw new AiServiceError(503, 'Trợ lý AI hiện chưa được kích hoạt. Vui lòng thử lại sau.');
   }
 
   const fetchFn = params.fetchImpl ?? fetch;
@@ -218,7 +218,7 @@ export async function parseNoteWithAi(params: {
   ];
 
   let lastStatus = 502;
-  let lastErrorMsg = 'Không thể kết nối tới dịch vụ AI.';
+  let lastErrorMsg = 'Không thể kết nối tới trợ lý AI lúc này. Vui lòng thử lại sau.';
 
   for (const provider of providers) {
     try {
@@ -239,14 +239,14 @@ export async function parseNoteWithAi(params: {
 
       if (res.status === 429) {
         lastStatus = 429;
-        lastErrorMsg = 'Dịch vụ AI đang quá tải hoặc chạm giới hạn tạm thời. Vui lòng thử lại sau.';
+        lastErrorMsg = 'Trợ lý AI đang quá tải tạm thời. Vui lòng chờ một lát rồi thử lại.';
         continue;
       }
 
       if (!res.ok) {
         lastStatus = 502;
         const errText = await res.text().catch(() => '');
-        lastErrorMsg = `Dịch vụ AI trả về lỗi (${res.status}).`;
+        lastErrorMsg = 'Trợ lý AI đang gặp sự cố tạm thời. Vui lòng thử lại sau ít phút.';
         console.error('[aiClient] Provider error:', provider.model, res.status, errText.slice(0, 300));
         continue;
       }
@@ -257,7 +257,7 @@ export async function parseNoteWithAi(params: {
       const content = payload.choices?.[0]?.message?.content;
       if (!content) {
         lastStatus = 502;
-        lastErrorMsg = 'AI không trả về nội dung hợp lệ.';
+        lastErrorMsg = 'Trợ lý AI chưa hiểu rõ ghi chú này. Vui lòng diễn đạt lại cụ thể hơn.';
         continue;
       }
 
@@ -277,7 +277,7 @@ export async function parseNoteWithAi(params: {
       };
     } catch (err) {
       lastStatus = 502;
-      lastErrorMsg = 'Lỗi kết nối hoặc phân tích phản hồi từ AI.';
+      lastErrorMsg = 'Không thể kết nối tới trợ lý AI lúc này. Vui lòng thử lại sau.';
       console.error('[aiClient] Request failed:', provider.model, err);
     }
   }

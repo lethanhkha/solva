@@ -115,7 +115,7 @@ export function createProjectRoutes(db: SolvaDb) {
       .returning();
 
     if (!created) {
-      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo dự án.');
+      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo dự án lúc này. Vui lòng thử lại.');
     }
 
     const project: ProjectDto = {
@@ -138,7 +138,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const body = await c.req.json().catch(() => null);
     const parsed = updateProjectSchema.safeParse(body);
@@ -194,7 +194,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const mode = c.req.query('mode') === 'move_to_inbox' ? 'move_to_inbox' : 'delete_tasks';
 
@@ -231,7 +231,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const projectId = c.req.param('projectId');
     if (!isValidUuid(projectId)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
 
     const proj = await db
@@ -257,7 +257,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const projectId = c.req.param('projectId');
     if (!isValidUuid(projectId)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const body = await c.req.json().catch(() => null);
     const parsed = createSectionSchema.safeParse(body);
@@ -296,7 +296,7 @@ export function createProjectRoutes(db: SolvaDb) {
       .returning();
 
     if (!created) {
-      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo phân mục.');
+      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo phân mục lúc này. Vui lòng thử lại.');
     }
 
     return c.json({ section: toSectionDto(created) }, 201);
@@ -306,7 +306,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const body = await c.req.json().catch(() => null);
     const parsed = updateSectionSchema.safeParse(body);
@@ -336,7 +336,7 @@ export function createProjectRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
 
     const [deleted] = await db

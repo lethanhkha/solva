@@ -8,7 +8,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
-import { apiRequest } from '../../lib/apiClient.js';
+import { apiRequest, getErrorMessage } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
 import { queryKeys } from '../../lib/queryKeys.js';
 
@@ -343,7 +343,7 @@ export function useTaskMutations() {
 
       return { previousTaskQueries, previousProjectQueries };
     },
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       if (ctx) {
         for (const [key, data] of ctx.previousTaskQueries) {
           queryClient.setQueryData(key, data);
@@ -353,7 +353,7 @@ export function useTaskMutations() {
         }
       }
       showToast({
-        message: 'Không thể cập nhật trạng thái công việc. Đã hoàn tác.',
+        message: getErrorMessage(err, 'Không thể cập nhật trạng thái công việc. Đã hoàn tác.'),
         variant: 'error',
       });
     },
@@ -385,8 +385,11 @@ export function useTaskMutations() {
       invalidateAll();
       showToast({ message: `Đã dời ${res.updatedCount} công việc sang hôm nay` });
     },
-    onError: () => {
-      showToast({ message: 'Không thể dời lịch công việc quá hạn.', variant: 'error' });
+    onError: (err) => {
+      showToast({
+        message: getErrorMessage(err, 'Không thể dời lịch công việc quá hạn. Vui lòng thử lại.'),
+        variant: 'error',
+      });
     },
   });
 
@@ -420,13 +423,16 @@ export function useTaskMutations() {
       }
       return { previousTaskQueries };
     },
-    onError: (_err, _payload, ctx) => {
+    onError: (err, _payload, ctx) => {
       if (ctx) {
         for (const [key, data] of ctx.previousTaskQueries) {
           queryClient.setQueryData(key, data);
         }
       }
-      showToast({ message: 'Không thể sắp xếp lại công việc. Đã hoàn tác.', variant: 'error' });
+      showToast({
+        message: getErrorMessage(err, 'Không thể sắp xếp lại công việc. Đã hoàn tác.'),
+        variant: 'error',
+      });
     },
     onSettled: invalidateAll,
   });
@@ -511,9 +517,12 @@ export function useTaskMutations() {
         try {
           await apiRequest<{ ok: boolean }>(`/tasks/${task.id}`, { method: 'DELETE' });
           invalidateAll();
-        } catch {
+        } catch (err) {
           restoreSnapshot();
-          showToast({ message: 'Không thể xóa công việc. Đã khôi phục.', variant: 'error' });
+          showToast({
+            message: getErrorMessage(err, 'Không thể xóa công việc. Đã khôi phục.'),
+            variant: 'error',
+          });
         }
       };
 

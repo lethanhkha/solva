@@ -17,7 +17,7 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
   return async (c, next) => {
     const rawToken = readSessionCookie(c);
     if (!rawToken) {
-      return jsonError(c, 401, 'UNAUTHORIZED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
+      return jsonError(c, 401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
     const tokenHash = hashSessionToken(rawToken);
@@ -36,7 +36,7 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
 
     const match = rows[0];
     if (!match) {
-      return jsonError(c, 401, 'UNAUTHORIZED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
+      return jsonError(c, 401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
     c.set('sessionId', match.sessionId);

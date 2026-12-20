@@ -41,11 +41,21 @@ export function createAuthRoutes(db: SolvaDb) {
 
     const { email, password, fullName, website } = parsed.data;
     if (website && website.trim().length > 0) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'Yêu cầu không hợp lệ.');
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Không thể xử lý yêu cầu. Vui lòng tải lại trang và thử lại.',
+      );
     }
     const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing.length > 0) {
-      return jsonError(c, 409, 'CONFLICT', 'Email này đã được đăng ký.');
+      return jsonError(
+        c,
+        409,
+        'CONFLICT',
+        'Email này đã được sử dụng. Vui lòng đăng nhập hoặc dùng email khác.',
+      );
     }
 
     const passwordHash = await hashPassword(password);
@@ -60,7 +70,7 @@ export function createAuthRoutes(db: SolvaDb) {
       });
 
     if (!created) {
-      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo tài khoản.');
+      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo tài khoản lúc này. Vui lòng thử lại sau.');
     }
 
     const rawToken = generateSessionToken();
@@ -98,17 +108,23 @@ export function createAuthRoutes(db: SolvaDb) {
 
     const { email, password, website } = parsed.data;
     if (website && website.trim().length > 0) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'Yêu cầu không hợp lệ.');
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Không thể xử lý yêu cầu. Vui lòng tải lại trang và thử lại.',
+      );
     }
 
     const lockoutSeconds = checkLoginLockout(c, email);
     if (lockoutSeconds !== null) {
+      const waitMinutes = Math.max(1, Math.ceil(lockoutSeconds / 60));
       c.header('Retry-After', String(lockoutSeconds));
       return jsonError(
         c,
         429,
         'RATE_LIMITED',
-        'Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.',
+        `Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${waitMinutes} phút.`,
       );
     }
 
@@ -116,7 +132,12 @@ export function createAuthRoutes(db: SolvaDb) {
     const user = rows[0];
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       recordLoginFailure(c, email);
-      return jsonError(c, 401, 'UNAUTHORIZED', 'Email hoặc mật khẩu không chính xác.');
+      return jsonError(
+        c,
+        401,
+        'UNAUTHORIZED',
+        'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+      );
     }
 
     clearLoginFailures(c, email);

@@ -31,7 +31,12 @@ export function createApp(db: SolvaDb) {
       return jsonError(c, err.status, err.code, err.message, err.details);
     }
     console.error('[solva-server] Unhandled error:', err);
-    return jsonError(c, 500, 'UNKNOWN_ERROR', 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại.');
+    return jsonError(
+      c,
+      500,
+      'UNKNOWN_ERROR',
+      'Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau ít phút.',
+    );
   });
 
   const api = new Hono();
@@ -40,7 +45,12 @@ export function createApp(db: SolvaDb) {
     bodyLimit({
       maxSize: 100 * 1024,
       onError: (c) =>
-        jsonError(c, 413, 'VALIDATION_ERROR', 'Dữ liệu gửi lên vượt quá giới hạn cho phép (100KB).'),
+        jsonError(
+          c,
+          413,
+          'VALIDATION_ERROR',
+          'Nội dung gửi lên quá lớn (tối đa 100KB). Vui lòng rút gọn và thử lại.',
+        ),
     }),
   );
   api.use('*', globalApiRateLimit);
@@ -59,7 +69,7 @@ export function createApp(db: SolvaDb) {
     app.use('/*', serveStatic({ root: clientDistDir }));
     app.get('*', async (c) => {
       if (c.req.path.startsWith('/api/')) {
-        return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy endpoint.');
+        return jsonError(c, 404, 'NOT_FOUND', 'Đường dẫn yêu cầu không tồn tại.');
       }
       const html = await fs.promises.readFile(path.join(clientDistDir, 'index.html'), 'utf8');
       return c.html(html);

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button.js';
 import { Input } from '../../components/ui/Input.js';
-import { ApiClientError } from '../../lib/apiClient.js';
+import { getErrorMessage } from '../../lib/apiClient.js';
 import { AuthLayout } from './AuthLayout.js';
 import { useAuth } from './useAuth.js';
 
@@ -39,7 +39,7 @@ export function LoginPage() {
       await loginMutation.mutateAsync(parsed.data);
       navigate(from, { replace: true });
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.message : 'Đăng nhập thất bại.');
+      setErrorMsg(getErrorMessage(err, 'Không thể đăng nhập lúc này. Vui lòng thử lại.'));
     }
   };
 

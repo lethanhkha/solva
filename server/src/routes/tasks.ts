@@ -103,10 +103,10 @@ export function createTaskRoutes(db: SolvaDb) {
         .limit(100);
     } else if (view === 'project') {
       if (!projectId) {
-        return jsonError(c, 400, 'VALIDATION_ERROR', 'Thiếu projectId.');
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Vui lòng chọn một dự án hợp lệ.');
       }
       if (!isValidUuid(projectId)) {
-        return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
       }
       const proj = await db
         .select({ id: projects.id })
@@ -132,7 +132,7 @@ export function createTaskRoutes(db: SolvaDb) {
         )
         .orderBy(asc(tasks.position), asc(tasks.createdAt));
     } else {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'Góc nhìn không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Chế độ xem không hợp lệ. Vui lòng tải lại trang.');
     }
 
     return c.json({ tasks: await enrichTaskDtos(db, user.id, rows) });
@@ -142,7 +142,7 @@ export function createTaskRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
 
     const parentRows = await db
@@ -168,7 +168,7 @@ export function createTaskRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
 
     const rows = await db
@@ -272,7 +272,7 @@ export function createTaskRoutes(db: SolvaDb) {
       .returning();
 
     if (!created) {
-      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo công việc.');
+      return jsonError(c, 500, 'UNKNOWN_ERROR', 'Không thể tạo công việc lúc này. Vui lòng thử lại.');
     }
 
     if (subtaskTitles && subtaskTitles.length > 0) {
@@ -499,7 +499,7 @@ export function createTaskRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const body = await c.req.json().catch(() => null);
     const parsed = updateTaskSchema.safeParse(body);
@@ -651,7 +651,7 @@ export function createTaskRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
     const rawBody = await c.req.json().catch(() => ({}));
     const parsed = toggleTaskSchema.safeParse(rawBody ?? {});
@@ -796,7 +796,7 @@ export function createTaskRoutes(db: SolvaDb) {
     const user = c.get('user');
     const id = c.req.param('id');
     if (!isValidUuid(id)) {
-      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Đường dẫn hoặc dữ liệu không hợp lệ. Vui lòng tải lại trang.');
     }
 
     const [deleted] = await db

@@ -11,7 +11,7 @@ const aiRateLimit = createRateLimiter({
   windowMs: 60_000,
   maxRequests: 20,
   keyFn: (c) => (c.get('user') as { id: string }).id,
-  message: 'Bạn gọi trợ lý AI quá nhanh. Vui lòng đợi 1 phút.',
+  message: 'Bạn đang gọi trợ lý AI quá nhanh. Vui lòng chờ 1 phút rồi thử lại.',
 });
 
 export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {

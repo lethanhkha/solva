@@ -77,7 +77,7 @@ export const csrfOriginCheck: MiddlewareHandler = async (c, next) => {
   try {
     originHost = new URL(rawOrigin).host.toLowerCase();
   } catch {
-    return jsonError(c, 403, 'FORBIDDEN', 'Yêu cầu bị từ chối do nguồn truy cập không hợp lệ.');
+    return jsonError(c, 403, 'FORBIDDEN', 'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.');
   }
 
   const allowedHosts = new Set<string>();
@@ -92,7 +92,7 @@ export const csrfOriginCheck: MiddlewareHandler = async (c, next) => {
   }
 
   if (allowedHosts.size > 0 && !allowedHosts.has(originHost)) {
-    return jsonError(c, 403, 'FORBIDDEN', 'Yêu cầu bị từ chối do nguồn truy cập không hợp lệ.');
+    return jsonError(c, 403, 'FORBIDDEN', 'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.');
   }
 
   await next();
@@ -181,14 +181,14 @@ export function createRateLimiter(options: {
 export const globalApiRateLimit = createRateLimiter({
   windowMs: 60_000,
   maxRequests: 120,
-  message: 'Bạn gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút.',
+  message: 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng chờ một lát rồi thử lại.',
   skipFn: (c) => c.req.path === '/api/v1/health' || c.req.path === '/health',
 });
 
 export const authRateLimit = createRateLimiter({
   windowMs: 60_000,
   maxRequests: 15,
-  message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau 1 phút.',
+  message: 'Bạn thao tác quá nhanh. Vui lòng chờ 1 phút rồi thử lại.',
 });
 
 const loginLockoutBuckets = new Map<string, LoginLockoutEntry>();
