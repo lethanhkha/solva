@@ -1,39 +1,18 @@
 import { aiParseNoteSchema } from '@solva/shared';
 import { and, asc, eq } from 'drizzle-orm';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections } from '../db/schema.js';
 import { AiServiceError, getAiConfig, parseNoteWithAi } from '../lib/aiClient.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
-import { jsonError } from '../middleware/security.js';
+import { createRateLimiter, jsonError } from '../middleware/security.js';
 
-const aiBuckets = new Map<string, { count: number; resetAt: number }>();
-
-const aiRateLimit: MiddlewareHandler<AuthEnv> = async (c, next) => {
-  if (process.env.NODE_ENV === 'test') {
-    await next();
-    return;
-  }
-
-  const user = c.get('user');
-  const now = Date.now();
-  const windowMs = 60_000;
-  const maxRequests = 20;
-  const entry = aiBuckets.get(user.id);
-
-  if (!entry || entry.resetAt <= now) {
-    aiBuckets.set(user.id, { count: 1, resetAt: now + windowMs });
-    await next();
-    return;
-  }
-
-  if (entry.count >= maxRequests) {
-    return jsonError(c, 429, 'RATE_LIMITED', 'Bạn gọi trợ lý AI quá nhanh. Vui lòng đợi 1 phút.');
-  }
-
-  entry.count += 1;
-  await next();
-};
+const aiRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  keyFn: (c) => (c.get('user') as { id: string }).id,
+  message: 'Bạn gọi trợ lý AI quá nhanh. Vui lòng đợi 1 phút.',
+});
 
 export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
   const app = new Hono<AuthEnv>();

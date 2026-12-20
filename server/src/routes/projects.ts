@@ -12,6 +12,7 @@ import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tasks } from '../db/schema.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { jsonError } from '../middleware/security.js';
+import { isValidUuid } from '../middleware/validateUuid.js';
 
 function toSectionDto(row: typeof sections.$inferSelect): SectionDto {
   return {
@@ -136,6 +137,9 @@ export function createProjectRoutes(db: SolvaDb) {
   app.patch('/projects/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const body = await c.req.json().catch(() => null);
     const parsed = updateProjectSchema.safeParse(body);
     if (!parsed.success) {
@@ -189,32 +193,46 @@ export function createProjectRoutes(db: SolvaDb) {
   app.delete('/projects/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const mode = c.req.query('mode') === 'move_to_inbox' ? 'move_to_inbox' : 'delete_tasks';
 
-    const existing = await db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.id, id), eq(projects.userId, user.id)))
-      .limit(1);
+    const deleted = await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, id), eq(projects.userId, user.id)))
+        .limit(1);
 
-    if (existing.length === 0) {
+      if (existing.length === 0) {
+        return false;
+      }
+
+      if (mode === 'move_to_inbox') {
+        await tx
+          .update(tasks)
+          .set({ projectId: null, sectionId: null, updatedAt: new Date() })
+          .where(and(eq(tasks.userId, user.id), eq(tasks.projectId, id)));
+      }
+
+      await tx.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
+      return true;
+    });
+
+    if (!deleted) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy dự án.');
     }
 
-    if (mode === 'move_to_inbox') {
-      await db
-        .update(tasks)
-        .set({ projectId: null, sectionId: null, updatedAt: new Date() })
-        .where(and(eq(tasks.userId, user.id), eq(tasks.projectId, id)));
-    }
-
-    await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
     return c.json({ ok: true });
   });
 
   app.get('/projects/:projectId/sections', async (c) => {
     const user = c.get('user');
     const projectId = c.req.param('projectId');
+    if (!isValidUuid(projectId)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
 
     const proj = await db
       .select({ id: projects.id })
@@ -238,6 +256,9 @@ export function createProjectRoutes(db: SolvaDb) {
   app.post('/projects/:projectId/sections', async (c) => {
     const user = c.get('user');
     const projectId = c.req.param('projectId');
+    if (!isValidUuid(projectId)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const body = await c.req.json().catch(() => null);
     const parsed = createSectionSchema.safeParse(body);
     if (!parsed.success) {
@@ -284,6 +305,9 @@ export function createProjectRoutes(db: SolvaDb) {
   app.patch('/sections/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const body = await c.req.json().catch(() => null);
     const parsed = updateSectionSchema.safeParse(body);
     if (!parsed.success) {
@@ -311,6 +335,9 @@ export function createProjectRoutes(db: SolvaDb) {
   app.delete('/sections/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
 
     const [deleted] = await db
       .delete(sections)
@@ -320,12 +347,6 @@ export function createProjectRoutes(db: SolvaDb) {
     if (!deleted) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy phân mục.');
     }
-
-    // Ensure any orphaned tasks with sectionId = null stay clean
-    await db
-      .update(tasks)
-      .set({ sectionId: null })
-      .where(and(eq(tasks.userId, user.id), isNull(tasks.sectionId)));
 
     return c.json({ ok: true });
   });

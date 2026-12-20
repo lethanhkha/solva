@@ -19,7 +19,8 @@ export function createSearchRoutes(db: SolvaDb) {
       return c.json({ projects: [], tasks: [] } satisfies SearchResultDto);
     }
 
-    const pattern = `%${rawQ}%`;
+    const escapedQ = rawQ.replace(/[\\%_]/g, '\\$&');
+    const pattern = `%${escapedQ}%`;
 
     const matchedProjects = await db
       .select()

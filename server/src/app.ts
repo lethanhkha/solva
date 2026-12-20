@@ -3,8 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { SolvaDb } from './db/index.js';
-import { AppHttpError, jsonError, securityHeaders } from './middleware/security.js';
+import {
+  AppHttpError,
+  csrfOriginCheck,
+  globalApiRateLimit,
+  jsonError,
+  securityHeaders,
+} from './middleware/security.js';
 import { createAiRoutes } from './routes/ai.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createHealthRoutes } from './routes/health.js';
@@ -28,6 +35,16 @@ export function createApp(db: SolvaDb) {
   });
 
   const api = new Hono();
+  api.use(
+    '*',
+    bodyLimit({
+      maxSize: 100 * 1024,
+      onError: (c) =>
+        jsonError(c, 413, 'VALIDATION_ERROR', 'Dữ liệu gửi lên vượt quá giới hạn cho phép (100KB).'),
+    }),
+  );
+  api.use('*', globalApiRateLimit);
+  api.use('*', csrfOriginCheck);
   api.route('/', createHealthRoutes(db));
   api.route('/', createAuthRoutes(db));
   api.route('/', createProjectRoutes(db));

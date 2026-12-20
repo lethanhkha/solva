@@ -17,11 +17,13 @@ export const registerSchema = z.object({
     .trim()
     .min(1, 'Vui lòng nhập họ tên')
     .max(80, 'Họ tên tối đa 80 ký tự'),
+  website: z.string().max(200).optional(),
 });
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Email không hợp lệ'),
   password: z.string().min(1, 'Vui lòng nhập mật khẩu'),
+  website: z.string().max(200).optional(),
 });
 
 export const createProjectSchema = z.object({

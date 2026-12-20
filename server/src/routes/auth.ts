@@ -1,5 +1,5 @@
 import { loginSchema, registerSchema } from '@solva/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { sessions, users } from '../db/schema.js';
@@ -14,7 +14,13 @@ import {
   verifyPassword,
 } from '../lib/auth.js';
 import { createRequireAuth } from '../middleware/requireAuth.js';
-import { authRateLimit, jsonError } from '../middleware/security.js';
+import {
+  authRateLimit,
+  checkLoginLockout,
+  clearLoginFailures,
+  jsonError,
+  recordLoginFailure,
+} from '../middleware/security.js';
 
 export function createAuthRoutes(db: SolvaDb) {
   const app = new Hono();
@@ -33,7 +39,10 @@ export function createAuthRoutes(db: SolvaDb) {
       );
     }
 
-    const { email, password, fullName } = parsed.data;
+    const { email, password, fullName, website } = parsed.data;
+    if (website && website.trim().length > 0) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Yêu cầu không hợp lệ.');
+    }
     const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing.length > 0) {
       return jsonError(c, 409, 'CONFLICT', 'Email này đã được đăng ký.');
@@ -87,12 +96,33 @@ export function createAuthRoutes(db: SolvaDb) {
       );
     }
 
-    const { email, password } = parsed.data;
+    const { email, password, website } = parsed.data;
+    if (website && website.trim().length > 0) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Yêu cầu không hợp lệ.');
+    }
+
+    const lockoutSeconds = checkLoginLockout(c, email);
+    if (lockoutSeconds !== null) {
+      c.header('Retry-After', String(lockoutSeconds));
+      return jsonError(
+        c,
+        429,
+        'RATE_LIMITED',
+        'Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.',
+      );
+    }
+
     const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
     const user = rows[0];
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      recordLoginFailure(c, email);
       return jsonError(c, 401, 'UNAUTHORIZED', 'Email hoặc mật khẩu không chính xác.');
     }
+
+    clearLoginFailures(c, email);
+    await db
+      .delete(sessions)
+      .where(and(eq(sessions.userId, user.id), lt(sessions.expiresAt, new Date())));
 
     const rawToken = generateSessionToken();
     await db.insert(sessions).values({

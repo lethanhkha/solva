@@ -16,6 +16,7 @@ import { projects, sections, tasks } from '../db/schema.js';
 import { enrichSingleTaskDto, enrichTaskDtos } from '../lib/taskPresenter.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { jsonError } from '../middleware/security.js';
+import { isValidUuid } from '../middleware/validateUuid.js';
 
 function getLocalIsoDate(): string {
   const now = new Date();
@@ -104,6 +105,9 @@ export function createTaskRoutes(db: SolvaDb) {
       if (!projectId) {
         return jsonError(c, 400, 'VALIDATION_ERROR', 'Thiếu projectId.');
       }
+      if (!isValidUuid(projectId)) {
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+      }
       const proj = await db
         .select({ id: projects.id })
         .from(projects)
@@ -137,6 +141,9 @@ export function createTaskRoutes(db: SolvaDb) {
   app.get('/tasks/:id/subtasks', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
 
     const parentRows = await db
       .select({ id: tasks.id })
@@ -160,6 +167,9 @@ export function createTaskRoutes(db: SolvaDb) {
   app.get('/tasks/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
 
     const rows = await db
       .select()
@@ -308,93 +318,97 @@ export function createTaskRoutes(db: SolvaDb) {
       }
     }
 
-    // Auto-create any suggested projects that do not exist yet for this user
-    const existingProjects = await db
-      .select()
-      .from(projects)
-      .where(eq(projects.userId, user.id));
-    const projectMapByName = new Map(
-      existingProjects.map((p) => [p.name.trim().toLowerCase(), p.id]),
-    );
-    const [maxProjPosRow] = await db
-      .select({ max: sql<number>`coalesce(max(${projects.position}), 0)` })
-      .from(projects)
-      .where(eq(projects.userId, user.id));
-    let nextProjPos = Number(maxProjPosRow?.max ?? 0);
-    let colorIdx = existingProjects.length;
-    const createdProjects: ProjectDto[] = [];
+    const { createdRows, createdProjects } = await db.transaction(async (tx) => {
+      // Auto-create any suggested projects that do not exist yet for this user
+      const existingProjects = await tx
+        .select()
+        .from(projects)
+        .where(eq(projects.userId, user.id));
+      const projectMapByName = new Map(
+        existingProjects.map((p) => [p.name.trim().toLowerCase(), p.id]),
+      );
+      const [maxProjPosRow] = await tx
+        .select({ max: sql<number>`coalesce(max(${projects.position}), 0)` })
+        .from(projects)
+        .where(eq(projects.userId, user.id));
+      let nextProjPos = Number(maxProjPosRow?.max ?? 0);
+      let colorIdx = existingProjects.length;
+      const newProjects: ProjectDto[] = [];
 
-    const resolvedItems = [];
-    for (const item of parsed.data.tasks) {
-      let resolvedProjectId = item.projectId ?? null;
-      const suggested = item.suggestedProjectName?.trim() ?? '';
+      const resolvedItems = [];
+      for (const item of parsed.data.tasks) {
+        let resolvedProjectId = item.projectId ?? null;
+        const suggested = item.suggestedProjectName?.trim() ?? '';
 
-      if (!resolvedProjectId && suggested) {
-        const key = suggested.toLowerCase();
-        const foundId = projectMapByName.get(key);
-        if (foundId) {
-          resolvedProjectId = foundId;
-        } else {
-          nextProjPos += 1000;
-          const color = PROJECT_COLORS[colorIdx % PROJECT_COLORS.length]?.value ?? '#2563EB';
-          colorIdx += 1;
-          const [createdProj] = await db
-            .insert(projects)
-            .values({
-              userId: user.id,
-              name: suggested.slice(0, 80),
-              color,
-              icon: 'folder',
-              position: nextProjPos,
-            })
-            .returning();
-          if (createdProj) {
-            resolvedProjectId = createdProj.id;
-            projectMapByName.set(key, createdProj.id);
-            createdProjects.push({
-              id: createdProj.id,
-              name: createdProj.name,
-              color: createdProj.color,
-              icon: createdProj.icon,
-              isArchived: createdProj.isArchived,
-              position: createdProj.position,
-              totalTasks: 0,
-              completedTasks: 0,
-              createdAt: createdProj.createdAt.toISOString(),
-              updatedAt: createdProj.updatedAt.toISOString(),
-            });
+        if (!resolvedProjectId && suggested) {
+          const key = suggested.toLowerCase();
+          const foundId = projectMapByName.get(key);
+          if (foundId) {
+            resolvedProjectId = foundId;
+          } else {
+            nextProjPos += 1000;
+            const color = PROJECT_COLORS[colorIdx % PROJECT_COLORS.length]?.value ?? '#2563EB';
+            colorIdx += 1;
+            const [createdProj] = await tx
+              .insert(projects)
+              .values({
+                userId: user.id,
+                name: suggested.slice(0, 80),
+                color,
+                icon: 'folder',
+                position: nextProjPos,
+              })
+              .returning();
+            if (createdProj) {
+              resolvedProjectId = createdProj.id;
+              projectMapByName.set(key, createdProj.id);
+              newProjects.push({
+                id: createdProj.id,
+                name: createdProj.name,
+                color: createdProj.color,
+                icon: createdProj.icon,
+                isArchived: createdProj.isArchived,
+                position: createdProj.position,
+                totalTasks: 0,
+                completedTasks: 0,
+                createdAt: createdProj.createdAt.toISOString(),
+                updatedAt: createdProj.updatedAt.toISOString(),
+              });
+            }
           }
         }
+
+        resolvedItems.push({ ...item, resolvedProjectId });
       }
 
-      resolvedItems.push({ ...item, resolvedProjectId });
-    }
+      const [maxPos] = await tx
+        .select({ max: sql<number>`coalesce(max(${tasks.position}), 0)` })
+        .from(tasks)
+        .where(eq(tasks.userId, user.id));
 
-    const [maxPos] = await db
-      .select({ max: sql<number>`coalesce(max(${tasks.position}), 0)` })
-      .from(tasks)
-      .where(eq(tasks.userId, user.id));
+      let currentPos = Number(maxPos?.max ?? 0);
+      const now = new Date();
+      const valuesToInsert = resolvedItems.map((item) => {
+        currentPos += 1000;
+        const done = Boolean(item.isCompleted);
+        return {
+          userId: user.id,
+          title: item.title,
+          description: item.description,
+          projectId: item.resolvedProjectId,
+          sectionId: item.resolvedProjectId ? (item.sectionId ?? null) : null,
+          dueDate: item.dueDate ?? null,
+          priority: item.priority,
+          isCompleted: done,
+          completedAt: done ? now : null,
+          position: currentPos,
+        };
+      });
 
-    let currentPos = Number(maxPos?.max ?? 0);
-    const now = new Date();
-    const valuesToInsert = resolvedItems.map((item) => {
-      currentPos += 1000;
-      const done = Boolean(item.isCompleted);
-      return {
-        userId: user.id,
-        title: item.title,
-        description: item.description,
-        projectId: item.resolvedProjectId,
-        sectionId: item.resolvedProjectId ? (item.sectionId ?? null) : null,
-        dueDate: item.dueDate ?? null,
-        priority: item.priority,
-        isCompleted: done,
-        completedAt: done ? now : null,
-        position: currentPos,
-      };
+      const insertedRows = await tx.insert(tasks).values(valuesToInsert).returning();
+      return { createdRows: insertedRows, createdProjects: newProjects };
     });
 
-    const createdRows = await db.insert(tasks).values(valuesToInsert).returning();
     return c.json({ tasks: await enrichTaskDtos(db, user.id, createdRows), createdProjects }, 201);
   });
 
@@ -484,6 +498,9 @@ export function createTaskRoutes(db: SolvaDb) {
   app.patch('/tasks/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const body = await c.req.json().catch(() => null);
     const parsed = updateTaskSchema.safeParse(body);
     if (!parsed.success) {
@@ -633,6 +650,9 @@ export function createTaskRoutes(db: SolvaDb) {
   app.patch('/tasks/:id/toggle', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
     const rawBody = await c.req.json().catch(() => ({}));
     const parsed = toggleTaskSchema.safeParse(rawBody ?? {});
     if (!parsed.success) {
@@ -644,129 +664,140 @@ export function createTaskRoutes(db: SolvaDb) {
       );
     }
 
-    const existingRows = await db
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
-      .limit(1);
-    const existing = existingRows[0];
-    if (!existing) {
-      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
-    }
+    const txResult = await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
+        .limit(1);
+      const existing = existingRows[0];
+      if (!existing) {
+        return null;
+      }
 
-    const nextCompleted =
-      typeof parsed.data.isCompleted === 'boolean'
-        ? parsed.data.isCompleted
-        : !existing.isCompleted;
+      const nextCompleted =
+        typeof parsed.data.isCompleted === 'boolean'
+          ? parsed.data.isCompleted
+          : !existing.isCompleted;
 
-    const now = new Date();
-    const [updated] = await db
-      .update(tasks)
-      .set({
-        isCompleted: nextCompleted,
-        completedAt: nextCompleted ? now : null,
-        updatedAt: now,
-      })
-      .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
-      .returning();
+      const now = new Date();
+      const [updated] = await tx
+        .update(tasks)
+        .set({
+          isCompleted: nextCompleted,
+          completedAt: nextCompleted ? now : null,
+          updatedAt: now,
+        })
+        .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
+        .returning();
 
-    if (!updated) {
-      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
-    }
+      if (!updated) {
+        return null;
+      }
 
-    let affectedSubtaskIds: string[] = [];
-    if (existing.parentTaskId === null) {
-      if (nextCompleted && parsed.data.cascadeSubtasks !== false) {
-        const completedSubs = await db
-          .update(tasks)
-          .set({ isCompleted: true, completedAt: now, updatedAt: now })
-          .where(
-            and(
-              eq(tasks.userId, user.id),
-              eq(tasks.parentTaskId, id),
-              eq(tasks.isCompleted, false),
-            ),
-          )
-          .returning({ id: tasks.id });
-        affectedSubtaskIds = completedSubs.map((s) => s.id);
-      } else if (!nextCompleted) {
-        if (parsed.data.restoreSubtaskIds !== undefined) {
-          if (parsed.data.restoreSubtaskIds.length > 0) {
-            const restoredSubs = await db
+      let affectedSubtaskIds: string[] = [];
+      if (existing.parentTaskId === null) {
+        if (nextCompleted && parsed.data.cascadeSubtasks !== false) {
+          const completedSubs = await tx
+            .update(tasks)
+            .set({ isCompleted: true, completedAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(tasks.userId, user.id),
+                eq(tasks.parentTaskId, id),
+                eq(tasks.isCompleted, false),
+              ),
+            )
+            .returning({ id: tasks.id });
+          affectedSubtaskIds = completedSubs.map((s) => s.id);
+        } else if (!nextCompleted) {
+          if (parsed.data.restoreSubtaskIds !== undefined) {
+            if (parsed.data.restoreSubtaskIds.length > 0) {
+              const restoredSubs = await tx
+                .update(tasks)
+                .set({ isCompleted: false, completedAt: null, updatedAt: now })
+                .where(
+                  and(
+                    eq(tasks.userId, user.id),
+                    eq(tasks.parentTaskId, id),
+                    inArray(tasks.id, parsed.data.restoreSubtaskIds),
+                  ),
+                )
+                .returning({ id: tasks.id });
+              affectedSubtaskIds = restoredSubs.map((s) => s.id);
+            }
+          } else if (parsed.data.cascadeSubtasks !== false) {
+            const reopenedSubs = await tx
               .update(tasks)
               .set({ isCompleted: false, completedAt: null, updatedAt: now })
               .where(
                 and(
                   eq(tasks.userId, user.id),
                   eq(tasks.parentTaskId, id),
-                  inArray(tasks.id, parsed.data.restoreSubtaskIds),
+                  eq(tasks.isCompleted, true),
                 ),
               )
               .returning({ id: tasks.id });
-            affectedSubtaskIds = restoredSubs.map((s) => s.id);
+            affectedSubtaskIds = reopenedSubs.map((s) => s.id);
           }
-        } else if (parsed.data.cascadeSubtasks !== false) {
-          const reopenedSubs = await db
+        }
+      } else {
+        if (nextCompleted) {
+          const [remainingRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.userId, user.id),
+                eq(tasks.parentTaskId, existing.parentTaskId),
+                eq(tasks.isCompleted, false),
+              ),
+            );
+          if (Number(remainingRow?.count ?? 0) === 0) {
+            await tx
+              .update(tasks)
+              .set({ isCompleted: true, completedAt: now, updatedAt: now })
+              .where(
+                and(
+                  eq(tasks.id, existing.parentTaskId),
+                  eq(tasks.userId, user.id),
+                  eq(tasks.isCompleted, false),
+                ),
+              );
+          }
+        } else {
+          await tx
             .update(tasks)
             .set({ isCompleted: false, completedAt: null, updatedAt: now })
             .where(
               and(
-                eq(tasks.userId, user.id),
-                eq(tasks.parentTaskId, id),
-                eq(tasks.isCompleted, true),
-              ),
-            )
-            .returning({ id: tasks.id });
-          affectedSubtaskIds = reopenedSubs.map((s) => s.id);
-        }
-      }
-    } else {
-      if (nextCompleted) {
-        const [remainingRow] = await db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.userId, user.id),
-              eq(tasks.parentTaskId, existing.parentTaskId),
-              eq(tasks.isCompleted, false),
-            ),
-          );
-        if (Number(remainingRow?.count ?? 0) === 0) {
-          await db
-            .update(tasks)
-            .set({ isCompleted: true, completedAt: now, updatedAt: now })
-            .where(
-              and(
                 eq(tasks.id, existing.parentTaskId),
                 eq(tasks.userId, user.id),
-                eq(tasks.isCompleted, false),
+                eq(tasks.isCompleted, true),
               ),
             );
         }
-      } else {
-        await db
-          .update(tasks)
-          .set({ isCompleted: false, completedAt: null, updatedAt: now })
-          .where(
-            and(
-              eq(tasks.id, existing.parentTaskId),
-              eq(tasks.userId, user.id),
-              eq(tasks.isCompleted, true),
-            ),
-          );
       }
+
+      return { updated, affectedSubtaskIds };
+    });
+
+    if (!txResult) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
     return c.json({
-      task: await enrichSingleTaskDto(db, user.id, updated),
-      affectedSubtaskIds,
+      task: await enrichSingleTaskDto(db, user.id, txResult.updated),
+      affectedSubtaskIds: txResult.affectedSubtaskIds,
     } satisfies ToggleTaskResponseDto);
   });
 
   app.delete('/tasks/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'ID không hợp lệ.');
+    }
 
     const [deleted] = await db
       .delete(tasks)
