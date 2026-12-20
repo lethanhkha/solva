@@ -1,0 +1,155 @@
+name: CI/CD Deploy to VPS
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  ci:
+    name: Typecheck, Lint, Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: pglite://memory
+        run: npm test
+
+  deploy:
+    name: Deploy solva-web to VPS
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-solva-vps
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package clean source archive
+        run: |
+          tar -czf /tmp/deploy_solva-web.tar.gz \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='node_modules' \
+            --exclude='dist' \
+            --exclude='.env' \
+            --exclude='.env.local' \
+            --exclude='.cache' \
+            --exclude='docs' \
+            --exclude='tests' \
+            --exclude='playwright-report' \
+            --exclude='test-results' \
+            --exclude='pgdata.local' \
+            .
+          ls -lh /tmp/deploy_solva-web.tar.gz
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          PORT="${VPS_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload archive to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          scp -i ~/.ssh/id_deploy -P "$PORT" -o BatchMode=yes -o ConnectTimeout=15 \
+            /tmp/deploy_solva-web.tar.gz "${VPS_USER}@${VPS_HOST}:/tmp/deploy_solva-web.tar.gz"
+
+      - name: Build and restart container on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o ServerAliveInterval=10 "${VPS_USER}@${VPS_HOST}" 'bash -s' <<'EOF'
+            set -e
+            TARGET="/opt/apps/solva-web"
+            PKG="/tmp/deploy_solva-web.tar.gz"
+
+            if [ -f "$TARGET/.env" ]; then
+              cp "$TARGET/.env" "/tmp/keep_solva-web.env"
+            fi
+
+            rm -rf "$TARGET"
+            mkdir -p "$TARGET"
+            tar -xzf "$PKG" -C "$TARGET"
+            rm -f "$PKG"
+
+            if [ -f "/tmp/keep_solva-web.env" ]; then
+              mv "/tmp/keep_solva-web.env" "$TARGET/.env"
+              chmod 600 "$TARGET/.env"
+            fi
+
+            cd /opt/apps
+            docker compose build solva-web
+            docker compose up -d solva-web
+            docker builder prune -f >/dev/null || true
+            docker image prune -f >/dev/null || true
+            sleep 3
+            docker ps --filter "name=app-solva-web" --format "table {{.Names}}\t{{.Status}}"
+          EOF
+
+      - name: Verify production health endpoint
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          URL="https://solva.lethanhkha.id.vn/api/v1/health"
+          for i in $(seq 1 10); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$URL" || echo "000")
+            echo "Attempt $i: HTTP $CODE"
+            if [ "$CODE" = "200" ]; then
+              echo "Deploy verified: $URL -> 200 OK"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Health check failed after 10 attempts. Recent container logs:"
+          PORT="${VPS_PORT:-22}"
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "docker logs --tail 40 app-solva-web" || true
+          exit 1
