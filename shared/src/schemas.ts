@@ -28,11 +28,30 @@ export const registerSchema = z.object({
     .min(1, 'Vui lòng nhập họ và tên.')
     .max(80, 'Họ và tên tối đa 80 ký tự.'),
   website: z.string().max(200, 'Dữ liệu không hợp lệ.').optional(),
+  turnstileToken: z.string().max(4096, 'Mã xác minh không hợp lệ.').optional(),
 });
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Địa chỉ email không đúng định dạng.'),
   password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Địa chỉ email không đúng định dạng.'),
+  website: z.string().max(200, 'Dữ liệu không hợp lệ.').optional(),
+  turnstileToken: z.string().max(4096, 'Mã xác minh không hợp lệ.').optional(),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(16, 'Liên kết đặt lại mật khẩu không hợp lệ.')
+    .max(256, 'Liên kết đặt lại mật khẩu không hợp lệ.'),
+  password: z
+    .string()
+    .min(6, 'Mật khẩu mới cần có ít nhất 6 ký tự.')
+    .max(100, 'Mật khẩu tối đa 100 ký tự.'),
 });
 
 export const createProjectSchema = z.object({

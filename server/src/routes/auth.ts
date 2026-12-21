@@ -1,8 +1,14 @@
-import { loginSchema, registerSchema } from '@solva/shared';
-import { and, eq, lt } from 'drizzle-orm';
-import { Hono } from 'hono';
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  type AuthConfigDto,
+} from '@solva/shared';
+import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
 import type { SolvaDb } from '../db/index.js';
-import { sessions, users } from '../db/schema.js';
+import { passwordResetTokens, sessions, users } from '../db/schema.js';
 import {
   clearSessionCookie,
   generateSessionToken,
@@ -13,18 +19,58 @@ import {
   setSessionCookie,
   verifyPassword,
 } from '../lib/auth.js';
+import { isEmailConfigured, sendPasswordResetEmail } from '../lib/mailer.js';
+import { getTurnstileSiteKey, verifyTurnstileToken } from '../lib/turnstile.js';
 import { createRequireAuth } from '../middleware/requireAuth.js';
 import {
   authRateLimit,
   checkLoginLockout,
   clearLoginFailures,
+  forgotPasswordRateLimit,
+  getClientIp,
   jsonError,
   recordLoginFailure,
 } from '../middleware/security.js';
 
-export function createAuthRoutes(db: SolvaDb) {
+const RESET_TOKEN_TTL_MS = 30 * 60_000;
+
+function resolveAppOrigin(c: Context): string {
+  const configured = process.env.APP_ORIGIN?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+
+  const originHeader = c.req.header('origin');
+  if (originHeader) {
+    try {
+      return new URL(originHeader).origin;
+    } catch {
+      // fallback to host header
+    }
+  }
+
+  const host = (c.req.header('x-forwarded-host') ?? c.req.header('host'))?.split(',')[0]?.trim();
+  const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+  if (host) return `${proto}://${host}`;
+  return 'http://localhost:5173';
+}
+
+export interface AuthRoutesOptions {
+  sendResetEmail?: typeof sendPasswordResetEmail;
+  verifyTurnstile?: typeof verifyTurnstileToken;
+}
+
+export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
   const app = new Hono();
   const requireAuth = createRequireAuth(db);
+  const sendResetEmailFn = options?.sendResetEmail ?? sendPasswordResetEmail;
+  const verifyTurnstileFn = options?.verifyTurnstile ?? verifyTurnstileToken;
+
+  app.get('/auth/config', (c) => {
+    const config: AuthConfigDto = {
+      turnstileSiteKey: getTurnstileSiteKey(),
+      emailEnabled: isEmailConfigured(),
+    };
+    return c.json(config);
+  });
 
   app.post('/auth/register', authRateLimit, async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -39,7 +85,7 @@ export function createAuthRoutes(db: SolvaDb) {
       );
     }
 
-    const { email, password, fullName, website } = parsed.data;
+    const { email, password, fullName, website, turnstileToken } = parsed.data;
     if (website && website.trim().length > 0) {
       return jsonError(
         c,
@@ -48,6 +94,20 @@ export function createAuthRoutes(db: SolvaDb) {
         'Không thể xử lý yêu cầu. Vui lòng tải lại trang và thử lại.',
       );
     }
+
+    const turnstileOk = await verifyTurnstileFn({
+      token: turnstileToken,
+      ip: getClientIp(c),
+    });
+    if (!turnstileOk) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Xác minh chống bot chưa thành công. Vui lòng thử lại.',
+      );
+    }
+
     const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing.length > 0) {
       return jsonError(
@@ -74,9 +134,11 @@ export function createAuthRoutes(db: SolvaDb) {
     }
 
     const rawToken = generateSessionToken();
+    const userAgent = (c.req.header('user-agent') ?? '').slice(0, 300);
     await db.insert(sessions).values({
       userId: created.id,
       tokenHash: hashSessionToken(rawToken),
+      userAgent,
       expiresAt: getSessionExpiry(),
     });
     setSessionCookie(c, rawToken);
@@ -160,9 +222,11 @@ export function createAuthRoutes(db: SolvaDb) {
       .where(and(eq(sessions.userId, user.id), lt(sessions.expiresAt, new Date())));
 
     const rawToken = generateSessionToken();
+    const userAgent = (c.req.header('user-agent') ?? '').slice(0, 300);
     await db.insert(sessions).values({
       userId: user.id,
       tokenHash: hashSessionToken(rawToken),
+      userAgent,
       expiresAt: getSessionExpiry(),
     });
     setSessionCookie(c, rawToken);
@@ -175,6 +239,139 @@ export function createAuthRoutes(db: SolvaDb) {
         createdAt: user.createdAt.toISOString(),
       },
     });
+  });
+
+  app.post('/auth/forgot-password', forgotPasswordRateLimit, async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = forgotPasswordSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Địa chỉ email không hợp lệ.',
+      );
+    }
+
+    const { email, website, turnstileToken } = parsed.data;
+    if (website && website.trim().length > 0) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Không thể xử lý yêu cầu. Vui lòng tải lại trang và thử lại.',
+      );
+    }
+
+    const turnstileOk = await verifyTurnstileFn({
+      token: turnstileToken,
+      ip: getClientIp(c),
+    });
+    if (!turnstileOk) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Xác minh chống bot chưa thành công. Vui lòng thử lại.',
+      );
+    }
+
+    const userRows = await db
+      .select({ id: users.id, email: users.email, fullName: users.fullName })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    const user = userRows[0];
+
+    if (user) {
+      const rawToken = generateSessionToken();
+      const tokenHash = hashSessionToken(rawToken);
+      const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(passwordResetTokens)
+          .where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)));
+        await tx.insert(passwordResetTokens).values({
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        });
+      });
+
+      const resetUrl = `${resolveAppOrigin(c)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await sendResetEmailFn({
+        to: user.email,
+        fullName: user.fullName,
+        resetUrl,
+      });
+    }
+
+    return c.json({
+      ok: true,
+      message:
+        'Nếu email này tồn tại trong hệ thống, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu. Vui lòng kiểm tra hộp thư (kể cả mục Spam).',
+    });
+  });
+
+  app.post('/auth/reset-password', authRateLimit, async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = resetPasswordSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu đặt lại mật khẩu không hợp lệ.',
+      );
+    }
+
+    const { token, password } = parsed.data;
+    const tokenHash = hashSessionToken(token);
+    const now = new Date();
+    const newPasswordHash = await hashPassword(password);
+
+    const resetSuccess = await db.transaction(async (tx) => {
+      const tokenRows = await tx
+        .select()
+        .from(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.tokenHash, tokenHash),
+            isNull(passwordResetTokens.usedAt),
+            gt(passwordResetTokens.expiresAt, now),
+          ),
+        )
+        .limit(1);
+
+      const record = tokenRows[0];
+      if (!record) return false;
+
+      await tx
+        .update(users)
+        .set({ passwordHash: newPasswordHash, updatedAt: now })
+        .where(eq(users.id, record.userId));
+
+      await tx
+        .update(passwordResetTokens)
+        .set({ usedAt: now })
+        .where(eq(passwordResetTokens.id, record.id));
+
+      await tx.delete(sessions).where(eq(sessions.userId, record.userId));
+      return true;
+    });
+
+    if (!resetSuccess) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu liên kết mới.',
+      );
+    }
+
+    clearSessionCookie(c);
+    return c.json({ ok: true });
   });
 
   app.post('/auth/logout', async (c) => {

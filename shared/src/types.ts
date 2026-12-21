@@ -16,6 +16,11 @@ export interface ApiErrorResponse {
   };
 }
 
+export interface AuthConfigDto {
+  turnstileSiteKey: string | null;
+  emailEnabled: boolean;
+}
+
 export interface UserDto {
   id: string;
   email: string;
