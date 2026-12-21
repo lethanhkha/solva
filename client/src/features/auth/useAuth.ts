@@ -53,6 +53,16 @@ export function useAuth() {
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
     onSuccess: () => {
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith('solva_ai_draft_')) {
+            sessionStorage.removeItem(k);
+          }
+        }
+      } catch {
+        // ignore
+      }
       queryClient.clear();
       queryClient.setQueryData(queryKeys.me, null);
     },

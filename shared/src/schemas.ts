@@ -149,7 +149,7 @@ export const aiParseNoteSchema = z.object({
     .min(1, 'Vui lòng nhập nội dung ghi chú.')
     .max(2000, 'Ghi chú tối đa 2000 ký tự.'),
   today: dateStringSchema,
-  history: z.array(aiChatMessageSchema).max(6).optional(),
+  history: z.array(aiChatMessageSchema).max(10).optional(),
 });
 
 export const aiProposedTaskSchema = z.object({

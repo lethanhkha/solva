@@ -21,7 +21,6 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button.js';
-import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
 import { useAuth } from '../features/auth/useAuth.js';
 import { ProjectModal } from '../features/projects/ProjectModal.js';
 import { useProjects } from '../features/projects/useProjects.js';
@@ -601,7 +600,6 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       <TaskInspectorPanel />
       <CommandPalette />
       <ShortcutsModal />
-      <AiAssistantDrawer />
     </div>
   );
 }

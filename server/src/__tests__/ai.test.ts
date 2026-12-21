@@ -165,4 +165,56 @@ describe('AI Chatbot & Batch Tasks (v1.1.1)', () => {
     });
     expect(badBatch.status).toBe(404);
   });
+
+  it('parseNoteWithAi hỗ trợ chế độ hỏi đáp (tasks rỗng) và truyền thứ tiếng Việt + ngữ cảnh công việc vào system prompt', async () => {
+    let capturedSystemPrompt = '';
+    let capturedMaxTokens: number | undefined;
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as {
+        max_tokens?: number;
+        messages?: Array<{ role: string; content: string }>;
+      };
+      capturedMaxTokens = payload.max_tokens;
+      capturedSystemPrompt = payload.messages?.find((m) => m.role === 'system')?.content ?? '';
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Bạn nên ưu tiên hoàn thành "Nộp báo cáo quý" trước vì mức P1.',
+                  tasks: [],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const res = await parseNoteWithAi({
+      message: 'Hôm nay mình nên làm việc nào trước?',
+      today: '2026-12-20',
+      projects: [{ id: '11111111-1111-1111-1111-111111111111', name: 'Công việc' }],
+      sections: [],
+      tasks: [
+        {
+          title: 'Nộp báo cáo quý',
+          projectName: 'Công việc',
+          dueDate: '2026-12-20',
+          priority: 1,
+          isCompleted: false,
+        },
+      ],
+      fetchImpl: mockFetch,
+    });
+
+    expect(capturedMaxTokens).toBe(1200);
+    expect(capturedSystemPrompt).toContain('PHẠM VI CHO PHÉP & CHỐNG LẠM DỤNG');
+    expect(capturedSystemPrompt).toContain('2026-12-20 (Chủ nhật)');
+    expect(capturedSystemPrompt).toContain('Nộp báo cáo quý');
+    expect(res.tasks).toHaveLength(0);
+    expect(res.reply).toContain('Nộp báo cáo quý');
+  });
 });

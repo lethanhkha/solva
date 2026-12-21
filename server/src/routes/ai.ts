@@ -1,8 +1,8 @@
 import { aiParseNoteSchema } from '@solva/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
-import { projects, sections } from '../db/schema.js';
+import { projects, sections, tasks } from '../db/schema.js';
 import { AiServiceError, getAiConfig, parseNoteWithAi } from '../lib/aiClient.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { createRateLimiter, jsonError } from '../middleware/security.js';
@@ -48,6 +48,28 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
       .where(eq(sections.userId, user.id))
       .orderBy(asc(sections.position));
 
+    const activeTaskRows = await db
+      .select({
+        title: tasks.title,
+        projectId: tasks.projectId,
+        dueDate: tasks.dueDate,
+        priority: tasks.priority,
+        isCompleted: tasks.isCompleted,
+      })
+      .from(tasks)
+      .where(and(eq(tasks.userId, user.id), eq(tasks.isCompleted, false), isNull(tasks.parentTaskId)))
+      .orderBy(asc(tasks.dueDate), asc(tasks.priority), asc(tasks.position))
+      .limit(40);
+
+    const projectNameMap = new Map(userProjects.map((p) => [p.id, p.name]));
+    const taskContext = activeTaskRows.map((t) => ({
+      title: t.title,
+      projectName: t.projectId ? (projectNameMap.get(t.projectId) ?? null) : null,
+      dueDate: t.dueDate,
+      priority: t.priority,
+      isCompleted: t.isCompleted,
+    }));
+
     try {
       const result = await parseNoteWithAi({
         message: parsed.data.message,
@@ -55,6 +77,7 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
         history: parsed.data.history,
         projects: userProjects,
         sections: userSections,
+        tasks: taskContext,
         fetchImpl,
       });
       return c.json(result);

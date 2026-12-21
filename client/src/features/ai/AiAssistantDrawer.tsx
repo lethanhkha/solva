@@ -17,6 +17,7 @@ import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
+import { useAuth } from '../auth/useAuth.js';
 import { useProjects } from '../projects/useProjects.js';
 
 interface EditableProposedTask extends AiProposedTaskDto {
@@ -31,23 +32,61 @@ const COMPACT_PRIORITY_LABELS: Record<TaskPriority, string> = {
 };
 
 const SAMPLE_PROMPTS = [
-  'Mai nộp báo cáo ưu tiên cao, thứ 6 mua cà phê hạt',
-  'Dự án TOEIC: làm đề 9 - đã xong - hạn 15/12',
-  'Chiều nay dọn bàn làm việc và đọc 20 trang sách',
+  'Chuẩn bị buổi thuyết trình dự án vào thứ 6, cần làm slide và gửi trước cho nhóm',
+  'Hôm nay mình nên ưu tiên làm việc nào trước?',
+  'Dự án TOEIC: làm đề 9 - đã xong, ôn từ vựng part 5 vào tối mai',
 ];
 
 export function AiAssistantDrawer() {
   const { aiDrawerOpen, setAiDrawerOpen, showToast } = useWorkspace();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: projects = [] } = useProjects(false);
+
+  const storageKey = user?.id ? `solva_ai_draft_${user.id}` : null;
 
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<AiChatMessage[]>([]);
   const [proposedTasks, setProposedTasks] = useState<EditableProposedTask[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const hydratedKeyRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!storageKey || hydratedKeyRef.current === storageKey) return;
+    hydratedKeyRef.current = storageKey;
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        input?: unknown;
+        history?: unknown;
+        proposedTasks?: unknown;
+      };
+      if (typeof parsed.input === 'string') setInput(parsed.input);
+      if (Array.isArray(parsed.history)) setHistory(parsed.history as AiChatMessage[]);
+      if (Array.isArray(parsed.proposedTasks)) {
+        setProposedTasks(parsed.proposedTasks as EditableProposedTask[]);
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!storageKey || hydratedKeyRef.current !== storageKey) return;
+    try {
+      if (!input && history.length === 0 && proposedTasks.length === 0) {
+        sessionStorage.removeItem(storageKey);
+      } else {
+        sessionStorage.setItem(storageKey, JSON.stringify({ input, history, proposedTasks }));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [storageKey, input, history, proposedTasks]);
 
   useFocusTrap(drawerRef, aiDrawerOpen, () => setAiDrawerOpen(false));
 
@@ -70,7 +109,7 @@ export function AiAssistantDrawer() {
           ...prev,
           { role: 'user' as const, content: vars.message },
           { role: 'assistant' as const, content: res.reply },
-        ].slice(-8),
+        ].slice(-12),
       );
       setProposedTasks(res.tasks.map((t) => ({ ...t, selected: true })));
       setInput('');
@@ -109,6 +148,13 @@ export function AiAssistantDrawer() {
       showToast({ message: msg });
       setProposedTasks([]);
       setHistory([]);
+      if (storageKey) {
+        try {
+          sessionStorage.removeItem(storageKey);
+        } catch {
+          // ignore
+        }
+      }
       setAiDrawerOpen(false);
     },
     onError: (err) => {
@@ -139,7 +185,7 @@ export function AiAssistantDrawer() {
     parseMutation.mutate({
       message: trimmed,
       today: getTodayIsoDate(),
-      history: history.slice(-6),
+      history: history.slice(-10),
     });
   };
 
@@ -201,8 +247,8 @@ export function AiAssistantDrawer() {
                     </h2>
                     <p className="text-[11px] text-[var(--text-muted)]">
                       {parseMutation.isPending
-                        ? 'Đang phân tích ghi chú...'
-                        : 'Trợ lý tách việc & dự án tự động'}
+                        ? 'Đang phân tích...'
+                        : 'Tách công việc thông minh & hỏi đáp kế hoạch'}
                     </p>
                   </div>
                 </div>
@@ -214,6 +260,13 @@ export function AiAssistantDrawer() {
                         setHistory([]);
                         setProposedTasks([]);
                         setErrorMsg(null);
+                        if (storageKey) {
+                          try {
+                            sessionStorage.removeItem(storageKey);
+                          } catch {
+                            // ignore
+                          }
+                        }
                       }}
                       title="Cuộc trò chuyện mới"
                       aria-label="Cuộc trò chuyện mới"
@@ -248,8 +301,8 @@ export function AiAssistantDrawer() {
                   </div>
                   <div className="max-w-[85%] space-y-2.5 rounded-2xl rounded-tl-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--text-primary)]">
                     <p>
-                      Chào bạn! Hãy nhắn bất kỳ ghi chú nào (1 câu hoặc nhiều dự án), mình sẽ tự
-                      tách thành công việc, gán dự án và hạn chót giúp bạn.
+                      Chào bạn! Bạn có thể nhắn ghi chú để mình tách việc (tự rút gọn tên, thêm mô
+                      tả chi tiết) hoặc hỏi mình về kế hoạch &amp; việc cần ưu tiên hôm nay.
                     </p>
                     {history.length === 0 && proposedTasks.length === 0 && (
                       <div className="space-y-1.5 pt-1">
@@ -293,7 +346,7 @@ export function AiAssistantDrawer() {
                       <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
                         <Sparkles className="h-3.5 w-3.5" />
                       </div>
-                      <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-[13px] leading-5 text-[var(--text-primary)]">
+                      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-[13px] leading-5 text-[var(--text-primary)]">
                         {msg.content}
                       </div>
                     </motion.div>
@@ -407,6 +460,17 @@ export function AiAssistantDrawer() {
                                   {task.isCompleted ? 'Đã xong' : 'Chưa xong'}
                                 </button>
                               </div>
+
+                              <textarea
+                                rows={task.description && task.description.includes('\n') ? 2 : 1}
+                                aria-label="Mô tả chi tiết công việc"
+                                placeholder="Mô tả chi tiết (tùy chọn)..."
+                                value={task.description}
+                                onChange={(e) =>
+                                  updateProposed(idx, { description: e.target.value })
+                                }
+                                className="w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5 text-[11.5px] leading-4 text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/70 focus:border-[var(--accent-primary)] focus:bg-[var(--bg-canvas)] focus:outline-none"
+                              />
 
                               <div className="grid grid-cols-3 gap-1">
                                 <select
