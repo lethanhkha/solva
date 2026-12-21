@@ -90,6 +90,15 @@ export function LoginPage() {
           }}
           required
         />
+
+        <div className="flex justify-end">
+          <Link
+            to="/forgot-password"
+            className="text-[12.5px] font-medium text-[var(--accent-primary)] hover:underline"
+          >
+            Quên mật khẩu?
+          </Link>
+        </div>
         <Input
           id="login-password"
           label="Mật khẩu"
@@ -114,6 +123,15 @@ export function LoginPage() {
           }
           required
         />
+
+        <div className="flex justify-end">
+          <Link
+            to="/forgot-password"
+            className="text-[12.5px] font-medium text-[var(--accent-primary)] hover:underline"
+          >
+            Quên mật khẩu?
+          </Link>
+        </div>
 
         {cooldownSeconds > 0 ? (
           <div

@@ -1,7 +1,16 @@
-import type { UserDto } from '@solva/shared';
+import type { AuthConfigDto, UserDto } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
 import { queryKeys } from '../../lib/queryKeys.js';
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: ['auth', 'config'],
+    queryFn: () => apiRequest<AuthConfigDto>('/auth/config'),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
 
 export function useAuth() {
   const queryClient = useQueryClient();
@@ -40,6 +49,7 @@ export function useAuth() {
       password: string;
       fullName: string;
       website?: string;
+      turnstileToken?: string;
     }) =>
       apiRequest<{ user: UserDto }>('/auth/register', {
         method: 'POST',
@@ -48,6 +58,22 @@ export function useAuth() {
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.me, data.user);
     },
+  });
+
+  const forgotPasswordMutation = useMutation({
+    mutationFn: (payload: { email: string; website?: string; turnstileToken?: string }) =>
+      apiRequest<{ ok: boolean; message: string }>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: (payload: { token: string; password: string }) =>
+      apiRequest<{ ok: boolean }>('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
   });
 
   const logoutMutation = useMutation({
@@ -75,6 +101,8 @@ export function useAuth() {
     refetch: meQuery.refetch,
     loginMutation,
     registerMutation,
+    forgotPasswordMutation,
+    resetPasswordMutation,
     logoutMutation,
   };
 }

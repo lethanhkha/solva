@@ -6,7 +6,8 @@ import { Button } from '../../components/ui/Button.js';
 import { Input } from '../../components/ui/Input.js';
 import { ApiClientError, getErrorMessage } from '../../lib/apiClient.js';
 import { AuthLayout } from './AuthLayout.js';
-import { useAuth } from './useAuth.js';
+import { TurnstileWidget } from './TurnstileWidget.js';
+import { useAuth, useAuthConfig } from './useAuth.js';
 
 function formatCountdown(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -17,10 +18,13 @@ function formatCountdown(seconds: number): string {
 export function RegisterPage() {
   const navigate = useNavigate();
   const { registerMutation } = useAuth();
+  const { data: authConfig } = useAuthConfig();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [website, setWebsite] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     fullName?: string;
@@ -50,7 +54,13 @@ export function RegisterPage() {
 
     setErrorMsg(null);
     setFieldErrors({});
-    const parsed = registerSchema.safeParse({ fullName, email, password, website });
+    const parsed = registerSchema.safeParse({
+      fullName,
+      email,
+      password,
+      website,
+      ...(turnstileToken ? { turnstileToken } : {}),
+    });
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
       setFieldErrors({
@@ -61,10 +71,18 @@ export function RegisterPage() {
       return;
     }
 
+    if (authConfig?.turnstileSiteKey && !turnstileToken) {
+      setErrorMsg('Vui lòng hoàn tất xác minh bảo mật trước khi đăng ký.');
+      return;
+    }
+
     try {
       await registerMutation.mutateAsync(parsed.data);
       navigate('/today', { replace: true });
     } catch (err) {
+      if (authConfig?.turnstileSiteKey) {
+        setTurnstileResetKey((k) => k + 1);
+      }
       if (err instanceof ApiClientError && err.status === 429) {
         const details = err.details as { retryAfterSeconds?: number } | undefined;
         const retrySec =
@@ -145,6 +163,12 @@ export function RegisterPage() {
             onChange={(e) => setWebsite(e.target.value)}
           />
         </div>
+
+        <TurnstileWidget
+          siteKey={authConfig?.turnstileSiteKey}
+          onToken={setTurnstileToken}
+          resetKey={turnstileResetKey}
+        />
 
         {cooldownSeconds > 0 ? (
           <div
