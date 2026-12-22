@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  Settings,
   Sparkles,
   Sun,
   X,
@@ -402,13 +403,33 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
 
       <div className="border-t border-[var(--border-subtle)] pt-3">
         <div className="flex items-center justify-between gap-2 px-1.5">
-          <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              navigate('/settings');
+            }}
+            title="Cài đặt tài khoản"
+            className="min-w-0 flex-1 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
             <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
               {user?.fullName || 'Người dùng'}
             </p>
             <p className="truncate text-[11px] text-[var(--text-muted)]">{user?.email}</p>
-          </div>
+          </button>
           <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                navigate('/settings');
+              }}
+              title="Cài đặt tài khoản"
+              aria-label="Cài đặt tài khoản"
+              className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={toggleTheme}

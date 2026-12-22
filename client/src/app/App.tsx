@@ -1,6 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { MotionConfig } from 'motion/react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.js';
 import { LoginPage } from '../features/auth/LoginPage.js';
@@ -8,8 +9,11 @@ import { ProtectedRoute } from '../features/auth/ProtectedRoute.js';
 import { RegisterPage } from '../features/auth/RegisterPage.js';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
+import { SettingsPage } from '../features/settings/SettingsPage.js';
 import { SmartViewPage } from '../features/tasks/SmartViewPage.js';
-import { WorkspaceProvider } from './WorkspaceContext.js';
+import { UNAUTHORIZED_EVENT } from '../lib/apiClient.js';
+import { queryKeys } from '../lib/queryKeys.js';
+import { WorkspaceProvider, useWorkspace } from './WorkspaceContext.js';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,12 +24,62 @@ const queryClient = new QueryClient({
   },
 });
 
+const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
+
+function SessionExpiredListener() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { showToast } = useWorkspace();
+  const handlingRef = useRef(false);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      if (handlingRef.current || PUBLIC_ROUTES.includes(location.pathname)) {
+        return;
+      }
+      handlingRef.current = true;
+      window.setTimeout(() => {
+        handlingRef.current = false;
+      }, 2000);
+
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith('solva_ai_draft_')) {
+            sessionStorage.removeItem(k);
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.me, null);
+      showToast({
+        message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+        variant: 'error',
+      });
+      navigate('/login', {
+        replace: true,
+        state: { from: location.pathname + location.search },
+      });
+    };
+
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [location.pathname, location.search, navigate, queryClient, showToast]);
+
+  return null;
+}
+
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <QueryClientProvider client={queryClient}>
         <WorkspaceProvider>
           <BrowserRouter>
+            <SessionExpiredListener />
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
@@ -44,6 +98,7 @@ export function App() {
                 <Route path="/upcoming" element={<SmartViewPage view="upcoming" />} />
                 <Route path="/completed" element={<SmartViewPage view="completed" />} />
                 <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/today" replace />} />
             </Routes>

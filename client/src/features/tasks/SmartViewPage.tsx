@@ -13,7 +13,7 @@ import { formatTodayHeading, formatUpcomingDateHeading, getTodayIsoDate } from '
 import { useProjects } from '../projects/useProjects.js';
 import { InlineQuickAdd } from './InlineQuickAdd.js';
 import { TaskItem } from './TaskItem.js';
-import { useTaskMutations, useTasks } from './useTasks.js';
+import { useCompletedTasks, useTaskMutations, useTasks } from './useTasks.js';
 
 interface SmartViewPageProps {
   view: Exclude<TaskViewType, 'project'>;
@@ -55,7 +55,20 @@ const PRIORITY_FILTERS: Array<{ value: TaskPriority | 'all'; label: string }> = 
 
 export function SmartViewPage({ view }: SmartViewPageProps) {
   const { openQuickAdd, setSelectedTask } = useWorkspace();
-  const { data: tasks = [], isLoading, isError, refetch } = useTasks(view);
+  const isCompletedView = view === 'completed';
+  const listQuery = useTasks(view, undefined, false, !isCompletedView);
+  const completedQuery = useCompletedTasks(isCompletedView);
+
+  const tasks = useMemo(() => {
+    if (isCompletedView) {
+      return completedQuery.data?.pages.flatMap((page) => page.tasks) ?? [];
+    }
+    return listQuery.data ?? [];
+  }, [isCompletedView, completedQuery.data, listQuery.data]);
+
+  const isLoading = isCompletedView ? completedQuery.isLoading : listQuery.isLoading;
+  const isError = isCompletedView ? completedQuery.isError : listQuery.isError;
+  const refetch = isCompletedView ? completedQuery.refetch : listQuery.refetch;
   const { data: projects = [] } = useProjects(true);
   const { toggleTask, deleteTaskWithUndo, rescheduleOverdue, reorderTask } = useTaskMutations();
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
@@ -369,17 +382,32 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
         )}
 
         {!isLoading && !isError && view === 'completed' && todayTasks.length > 0 && (
-          <div className="space-y-1.5">
-            {todayTasks.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                project={task.projectId ? projectMap.get(task.projectId) : undefined}
-                onToggle={handleToggle}
-                onSelect={setSelectedTask}
-                onDelete={handleDelete}
-              />
-            ))}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              {todayTasks.map((task) => (
+                <TaskItem
+                  key={task.id}
+                  task={task}
+                  project={task.projectId ? projectMap.get(task.projectId) : undefined}
+                  onToggle={handleToggle}
+                  onSelect={setSelectedTask}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+            {completedQuery.hasNextPage && (
+              <div className="flex justify-center pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={completedQuery.isFetchingNextPage}
+                  onClick={() => void completedQuery.fetchNextPage()}
+                >
+                  {completedQuery.isFetchingNextPage ? 'Đang tải...' : 'Tải thêm công việc'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

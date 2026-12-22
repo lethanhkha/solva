@@ -1,7 +1,20 @@
-import type { AuthConfigDto, UserDto } from '@solva/shared';
+import type { AuthConfigDto, SessionDto, UserDto } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
 import { queryKeys } from '../../lib/queryKeys.js';
+
+function clearLocalAiDrafts() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith('solva_ai_draft_')) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export function useAuthConfig() {
   return useQuery({
@@ -79,16 +92,7 @@ export function useAuth() {
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
     onSuccess: () => {
-      try {
-        for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
-          const k = sessionStorage.key(i);
-          if (k && k.startsWith('solva_ai_draft_')) {
-            sessionStorage.removeItem(k);
-          }
-        }
-      } catch {
-        // ignore
-      }
+      clearLocalAiDrafts();
       queryClient.clear();
       queryClient.setQueryData(queryKeys.me, null);
     },
@@ -104,5 +108,81 @@ export function useAuth() {
     forgotPasswordMutation,
     resetPasswordMutation,
     logoutMutation,
+  };
+}
+
+export function useSessions() {
+  return useQuery({
+    queryKey: queryKeys.sessions,
+    queryFn: async () => {
+      const res = await apiRequest<{ sessions: SessionDto[] }>('/auth/sessions');
+      return res.sessions;
+    },
+  });
+}
+
+export function useAccountMutations() {
+  const queryClient = useQueryClient();
+
+  const updateProfileMutation = useMutation({
+    mutationFn: (payload: { fullName: string }) =>
+      apiRequest<{ user: UserDto }>('/auth/me', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.me, data.user);
+    },
+  });
+
+  const changePasswordMutation = useMutation({
+    mutationFn: (payload: {
+      currentPassword: string;
+      newPassword: string;
+      revokeOtherSessions?: boolean;
+    }) =>
+      apiRequest<{ ok: boolean; revokedOtherSessions: number }>('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+    },
+  });
+
+  const revokeSessionMutation = useMutation({
+    mutationFn: (sessionId: string) =>
+      apiRequest<{ ok: boolean; isCurrent: boolean }>(`/auth/sessions/${sessionId}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: (res) => {
+      if (res.isCurrent) {
+        clearLocalAiDrafts();
+        queryClient.clear();
+        queryClient.setQueryData(queryKeys.me, null);
+      } else {
+        queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+      }
+    },
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: (payload: { password: string }) =>
+      apiRequest<{ ok: boolean }>('/auth/account', {
+        method: 'DELETE',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      clearLocalAiDrafts();
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.me, null);
+    },
+  });
+
+  return {
+    updateProfileMutation,
+    changePasswordMutation,
+    revokeSessionMutation,
+    deleteAccountMutation,
   };
 }

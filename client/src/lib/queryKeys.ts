@@ -2,6 +2,7 @@ import type { TaskViewType } from '@solva/shared';
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
+  sessions: ['auth', 'sessions'] as const,
   projects: (includeArchived = false) => ['projects', { includeArchived }] as const,
   sections: (projectId: string) => ['sections', projectId] as const,
   tasks: (view: TaskViewType, projectId?: string, includeCompleted = false) =>

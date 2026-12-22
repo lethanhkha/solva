@@ -13,6 +13,7 @@ import {
   Moon,
   Plus,
   Search,
+  Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -146,6 +147,16 @@ export function CommandPalette() {
         icon: CheckCircle2,
         onSelect: () => {
           navigate('/completed');
+          close();
+        },
+      },
+      {
+        id: 'open-settings',
+        label: 'Cài đặt tài khoản & bảo mật',
+        keywords: 'cai dat tai khoan ho so mat khau phien dang nhap settings',
+        icon: Settings,
+        onSelect: () => {
+          navigate('/settings');
           close();
         },
       },

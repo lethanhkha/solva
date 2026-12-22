@@ -1,5 +1,15 @@
 import type { ApiErrorResponse, AppErrorCode } from '@solva/shared';
 
+export const UNAUTHORIZED_EVENT = 'solva:unauthorized';
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/me',
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]);
+
 export class ApiClientError extends Error {
   constructor(
     public readonly status: number,
@@ -52,6 +62,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   if (!res.ok) {
     const code = data?.error?.code ?? (res.status === 401 ? 'UNAUTHORIZED' : 'UNKNOWN_ERROR');
     const message = data?.error?.message?.trim() || getDefaultHttpErrorMessage(res.status);
+    if (res.status === 401 && typeof window !== 'undefined' && !PUBLIC_AUTH_PATHS.has(path)) {
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+    }
     throw new ApiClientError(res.status, code, message, data?.error?.details);
   }
 

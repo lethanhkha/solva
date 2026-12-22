@@ -1,11 +1,19 @@
 import type {
+  CompletedTasksResponseDto,
   ProjectDto,
+  RescheduleOverdueResponseDto,
   TaskDto,
   TaskPriority,
   TaskViewType,
   ToggleTaskResponseDto,
 } from '@solva/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { apiRequest, getErrorMessage } from '../../lib/apiClient.js';
@@ -24,11 +32,28 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export function useTasks(view: TaskViewType, projectId?: string, includeCompleted = false) {
+type TaskQueryCacheValue = TaskDto[] | TaskDto | InfiniteData<CompletedTasksResponseDto>;
+
+function isTaskDto(data: TaskQueryCacheValue | undefined): data is TaskDto {
+  return Boolean(data && !Array.isArray(data) && 'id' in data);
+}
+
+function isCompletedInfiniteData(
+  data: TaskQueryCacheValue | undefined,
+): data is InfiniteData<CompletedTasksResponseDto> {
+  return Boolean(data && !Array.isArray(data) && 'pages' in data);
+}
+
+export function useTasks(
+  view: TaskViewType,
+  projectId?: string,
+  includeCompleted = false,
+  enabled = true,
+) {
   const today = getTodayIsoDate();
   return useQuery({
     queryKey: queryKeys.tasks(view, projectId, includeCompleted),
-    enabled: view !== 'project' || Boolean(projectId),
+    enabled: enabled && (view !== 'project' || Boolean(projectId)),
     queryFn: async () => {
       const params = new URLSearchParams({ view, today });
       if (projectId) params.set('projectId', projectId);
@@ -36,6 +61,20 @@ export function useTasks(view: TaskViewType, projectId?: string, includeComplete
       const res = await apiRequest<{ tasks: TaskDto[] }>(`/tasks?${params.toString()}`);
       return res.tasks;
     },
+  });
+}
+
+export function useCompletedTasks(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.tasks('completed'),
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ view: 'completed', limit: '30' });
+      if (pageParam) params.set('cursor', pageParam);
+      return apiRequest<CompletedTasksResponseDto>(`/tasks?${params.toString()}`);
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 }
 
@@ -139,7 +178,7 @@ export function useTaskMutations() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
       await queryClient.cancelQueries({ queryKey: ['projects'] });
 
-      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+      const previousTaskQueries = queryClient.getQueriesData<TaskQueryCacheValue>({
         queryKey: ['tasks'],
       });
       const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
@@ -159,11 +198,22 @@ export function useTaskMutations() {
             wasCompleted = found.isCompleted;
             break;
           }
-        } else if (data && data.id === id) {
+        } else if (isTaskDto(data) && data.id === id) {
           affectedProjectId = data.projectId;
           affectedParentId = data.parentTaskId;
           wasCompleted = data.isCompleted;
           break;
+        } else if (isCompletedInfiniteData(data)) {
+          for (const page of data.pages) {
+            const found = page.tasks.find((t) => t.id === id);
+            if (found) {
+              affectedProjectId = found.projectId;
+              affectedParentId = found.parentTaskId;
+              wasCompleted = found.isCompleted;
+              break;
+            }
+          }
+          if (wasCompleted !== null) break;
         }
       }
 
@@ -176,7 +226,7 @@ export function useTaskMutations() {
               parentTask = foundParent;
               break;
             }
-          } else if (data && data.id === affectedParentId) {
+          } else if (isTaskDto(data) && data.id === affectedParentId) {
             parentTask = data;
             break;
           }
@@ -236,8 +286,18 @@ export function useTaskMutations() {
       };
 
       for (const [key, data] of previousTaskQueries) {
+        if (isCompletedInfiniteData(data)) {
+          queryClient.setQueryData<InfiniteData<CompletedTasksResponseDto>>(key, {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              tasks: page.tasks.map(mapListTask).filter((t) => t.isCompleted),
+            })),
+          });
+          continue;
+        }
         if (!Array.isArray(data)) {
-          if (data && key[1] === 'detail') {
+          if (isTaskDto(data) && key[1] === 'detail') {
             if (data.id === id) {
               queryClient.setQueryData<TaskDto>(
                 key,
@@ -377,13 +437,38 @@ export function useTaskMutations() {
 
   const rescheduleOverdue = useMutation({
     mutationFn: () =>
-      apiRequest<{ updatedCount: number; today: string }>('/tasks/reschedule-overdue', {
+      apiRequest<RescheduleOverdueResponseDto>('/tasks/reschedule-overdue', {
         method: 'POST',
         body: JSON.stringify({ today: getTodayIsoDate() }),
       }),
     onSuccess: (res) => {
       invalidateAll();
-      showToast({ message: `Đã dời ${res.updatedCount} công việc sang hôm nay` });
+      if (res.updatedCount > 0) {
+        showToast({
+          message: `Đã dời ${res.updatedCount} công việc sang hôm nay`,
+          actionLabel: 'Hoàn tác',
+          onAction: async () => {
+            try {
+              await apiRequest<{ ok: boolean; updatedCount: number }>('/tasks/bulk-due-date', {
+                method: 'POST',
+                body: JSON.stringify({
+                  items: res.previousDueDates.map((d) => ({
+                    taskId: d.id,
+                    dueDate: d.dueDate,
+                  })),
+                }),
+              });
+              invalidateAll();
+              showToast({ message: 'Đã khôi phục ngày hạn cũ' });
+            } catch (err) {
+              showToast({
+                message: getErrorMessage(err, 'Không thể hoàn tác ngày hạn. Vui lòng thử lại.'),
+                variant: 'error',
+              });
+            }
+          },
+        });
+      }
     },
     onError: (err) => {
       showToast({
@@ -401,7 +486,7 @@ export function useTaskMutations() {
       }),
     onMutate: async (payload) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
-      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+      const previousTaskQueries = queryClient.getQueriesData<TaskQueryCacheValue>({
         queryKey: ['tasks'],
       });
       for (const [key, data] of previousTaskQueries) {
@@ -445,7 +530,7 @@ export function useTaskMutations() {
         pendingDeletes.delete(task.id);
       }
 
-      const previousTaskQueries = queryClient.getQueriesData<TaskDto[] | TaskDto>({
+      const previousTaskQueries = queryClient.getQueriesData<TaskQueryCacheValue>({
         queryKey: ['tasks'],
       });
       const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
@@ -453,6 +538,16 @@ export function useTaskMutations() {
       });
 
       for (const [key, data] of previousTaskQueries) {
+        if (isCompletedInfiniteData(data)) {
+          queryClient.setQueryData<InfiniteData<CompletedTasksResponseDto>>(key, {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              tasks: page.tasks.filter((t) => t.id !== task.id),
+            })),
+          });
+          continue;
+        }
         if (!Array.isArray(data)) continue;
         let nextList = data.filter((t) => t.id !== task.id);
         if (task.parentTaskId) {
@@ -473,7 +568,7 @@ export function useTaskMutations() {
 
       if (task.parentTaskId) {
         for (const [key, data] of previousTaskQueries) {
-          if (!Array.isArray(data) && data && key[1] === 'detail' && data.id === task.parentTaskId) {
+          if (isTaskDto(data) && key[1] === 'detail' && data.id === task.parentTaskId) {
             queryClient.setQueryData<TaskDto>(key, {
               ...data,
               subtaskCount: Math.max(0, data.subtaskCount - 1),
