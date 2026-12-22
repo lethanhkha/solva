@@ -66,7 +66,9 @@ export interface TaskDto {
   position: number;
   subtaskCount: number;
   completedSubtaskCount: number;
+  overdueSubtaskCount?: number;
   parentTitle?: string | null;
+  parentDueDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }

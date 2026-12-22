@@ -95,6 +95,22 @@ export const updateSectionSchema = z.object({
   position: z.number().finite('Vị trí sắp xếp không hợp lệ.').optional(),
 });
 
+export const subtaskDraftInputSchema = z.union([
+  z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tên công việc con.')
+    .max(200, 'Tên công việc con tối đa 200 ký tự.'),
+  z.object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Vui lòng nhập tên công việc con.')
+      .max(200, 'Tên công việc con tối đa 200 ký tự.'),
+    dueDate: dateStringSchema.nullable().optional(),
+  }),
+]);
+
 export const createTaskSchema = z.object({
   title: z
     .string()
@@ -112,13 +128,7 @@ export const createTaskSchema = z.object({
     })
     .default(4),
   subtasks: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1, 'Vui lòng nhập tên công việc con.')
-        .max(200, 'Tên công việc con tối đa 200 ký tự.'),
-    )
+    .array(subtaskDraftInputSchema)
     .max(20, 'Chỉ có thể thêm tối đa 20 công việc con mỗi lượt.')
     .optional(),
 });

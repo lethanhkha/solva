@@ -438,4 +438,62 @@ describe('Subtasks API — Migration, Depth, Sync, Surgical Undo & Isolation', (
     const { subtasks: finalSubs } = (await finalSubsRes.json()) as { subtasks: TaskDto[] };
     expect(finalSubs.every((s) => !s.isCompleted)).toBe(true);
   });
+
+  it('supports subtask dueDate on atomic creation, parentDueDate inheritance info, and overdueSubtaskCount', async () => {
+    const projRes = await app.request('/api/v1/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ name: 'Subtask Due Date Project', color: '#2563EB', icon: 'folder' }),
+    });
+    const { project } = (await projRes.json()) as { project: ProjectDto };
+
+    const createRes = await app.request('/api/v1/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({
+        title: 'Parent With Due',
+        projectId: project.id,
+        dueDate: '2026-01-15',
+        subtasks: [
+          { title: 'Overdue Subtask', dueDate: '2026-01-05' },
+          { title: 'Undated Subtask', dueDate: null },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { task: parent } = (await createRes.json()) as { task: TaskDto };
+    expect(parent.subtaskCount).toBe(2);
+
+    const subsRes = await app.request(`/api/v1/tasks/${parent.id}/subtasks`, {
+      headers: { Cookie: cookieA },
+    });
+    const { subtasks } = (await subsRes.json()) as { subtasks: TaskDto[] };
+    expect(subtasks).toHaveLength(2);
+    expect(subtasks[0]?.dueDate).toBe('2026-01-05');
+    expect(subtasks[0]?.parentDueDate).toBe('2026-01-15');
+    expect(subtasks[1]?.dueDate).toBeNull();
+    expect(subtasks[1]?.parentDueDate).toBe('2026-01-15');
+
+    // Verify overdueSubtaskCount on parent when today=2026-01-10
+    const listBeforeRes = await app.request(
+      `/api/v1/tasks?view=project&projectId=${project.id}&today=2026-01-10`,
+      { headers: { Cookie: cookieA } },
+    );
+    const { tasks: listBefore } = (await listBeforeRes.json()) as { tasks: TaskDto[] };
+    expect(listBefore[0]?.overdueSubtaskCount).toBe(1);
+
+    // Complete the overdue subtask -> overdueSubtaskCount drops to 0
+    await app.request(`/api/v1/tasks/${subtasks[0]!.id}/toggle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({ isCompleted: true }),
+    });
+
+    const listAfterRes = await app.request(
+      `/api/v1/tasks?view=project&projectId=${project.id}&today=2026-01-10`,
+      { headers: { Cookie: cookieA } },
+    );
+    const { tasks: listAfter } = (await listAfterRes.json()) as { tasks: TaskDto[] };
+    expect(listAfter[0]?.overdueSubtaskCount).toBe(0);
+  });
 });

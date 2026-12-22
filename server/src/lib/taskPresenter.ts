@@ -5,10 +5,19 @@ import { tasks } from '../db/schema.js';
 
 export type TaskRow = typeof tasks.$inferSelect;
 
+function getLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export async function enrichTaskDtos(
   db: SolvaDb,
   userId: string,
   rows: TaskRow[],
+  todayIso: string = getLocalIsoDate(),
 ): Promise<TaskDto[]> {
   if (rows.length === 0) return [];
 
@@ -17,13 +26,14 @@ export async function enrichTaskDtos(
     ...new Set(rows.map((r) => r.parentTaskId).filter((id): id is string => Boolean(id))),
   ];
 
-  const countsMap = new Map<string, { total: number; completed: number }>();
+  const countsMap = new Map<string, { total: number; completed: number; overdue: number }>();
   if (topLevelIds.length > 0) {
     const countRows = await db
       .select({
         parentTaskId: tasks.parentTaskId,
         total: sql<number>`count(*)::int`,
         completed: sql<number>`count(*) filter (where ${tasks.isCompleted} = true)::int`,
+        overdue: sql<number>`count(*) filter (where ${tasks.isCompleted} = false and ${tasks.dueDate} is not null and ${tasks.dueDate} < ${todayIso})::int`,
       })
       .from(tasks)
       .where(and(eq(tasks.userId, userId), inArray(tasks.parentTaskId, topLevelIds)))
@@ -34,25 +44,27 @@ export async function enrichTaskDtos(
         countsMap.set(c.parentTaskId, {
           total: Number(c.total),
           completed: Number(c.completed),
+          overdue: Number(c.overdue),
         });
       }
     }
   }
 
-  const parentTitleMap = new Map<string, string>();
+  const parentMap = new Map<string, { title: string; dueDate: string | null }>();
   if (parentIds.length > 0) {
     const parentRows = await db
-      .select({ id: tasks.id, title: tasks.title })
+      .select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate })
       .from(tasks)
       .where(and(eq(tasks.userId, userId), inArray(tasks.id, parentIds)));
 
     for (const p of parentRows) {
-      parentTitleMap.set(p.id, p.title);
+      parentMap.set(p.id, { title: p.title, dueDate: p.dueDate });
     }
   }
 
   return rows.map((row) => {
-    const counts = countsMap.get(row.id) ?? { total: 0, completed: 0 };
+    const counts = countsMap.get(row.id) ?? { total: 0, completed: 0, overdue: 0 };
+    const parentInfo = row.parentTaskId ? parentMap.get(row.parentTaskId) : undefined;
     return {
       id: row.id,
       parentTaskId: row.parentTaskId,
@@ -67,7 +79,13 @@ export async function enrichTaskDtos(
       position: row.position,
       subtaskCount: counts.total,
       completedSubtaskCount: counts.completed,
-      ...(row.parentTaskId ? { parentTitle: parentTitleMap.get(row.parentTaskId) ?? null } : {}),
+      overdueSubtaskCount: counts.overdue,
+      ...(row.parentTaskId
+        ? {
+            parentTitle: parentInfo?.title ?? null,
+            parentDueDate: parentInfo?.dueDate ?? null,
+          }
+        : {}),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -78,8 +96,9 @@ export async function enrichSingleTaskDto(
   db: SolvaDb,
   userId: string,
   row: TaskRow,
+  todayIso?: string,
 ): Promise<TaskDto> {
-  const [dto] = await enrichTaskDtos(db, userId, [row]);
+  const [dto] = await enrichTaskDtos(db, userId, [row], todayIso);
   if (!dto) {
     throw new Error('Failed to enrich single task DTO');
   }

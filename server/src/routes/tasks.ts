@@ -137,7 +137,7 @@ export function createTaskRoutes(db: SolvaDb) {
         hasMore && last ? `${(last.completedAt ?? last.updatedAt).toISOString()}|${last.id}` : null;
 
       return c.json({
-        tasks: await enrichTaskDtos(db, user.id, pageRows),
+        tasks: await enrichTaskDtos(db, user.id, pageRows, today),
         nextCursor,
       } satisfies CompletedTasksResponseDto);
     } else if (view === 'project') {
@@ -174,7 +174,7 @@ export function createTaskRoutes(db: SolvaDb) {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Chế độ xem không hợp lệ. Vui lòng tải lại trang.');
     }
 
-    return c.json({ tasks: await enrichTaskDtos(db, user.id, rows) });
+    return c.json({ tasks: await enrichTaskDtos(db, user.id, rows, today) });
   });
 
   app.get('/tasks/:id/subtasks', async (c) => {
@@ -316,17 +316,23 @@ export function createTaskRoutes(db: SolvaDb) {
 
     if (subtaskTitles && subtaskTitles.length > 0) {
       await db.insert(tasks).values(
-        subtaskTitles.map((subTitle, idx) => ({
-          userId: user.id,
-          parentTaskId: created.id,
-          projectId: resolvedProjectId,
-          sectionId: resolvedSectionId,
-          title: subTitle,
-          description: '',
-          dueDate: null,
-          priority: 4 as const,
-          position: (idx + 1) * 1000,
-        })),
+        subtaskTitles.map((item, idx) => {
+          const normalized =
+            typeof item === 'string'
+              ? { title: item, dueDate: null }
+              : { title: item.title, dueDate: item.dueDate ?? null };
+          return {
+            userId: user.id,
+            parentTaskId: created.id,
+            projectId: resolvedProjectId,
+            sectionId: resolvedSectionId,
+            title: normalized.title,
+            description: '',
+            dueDate: normalized.dueDate,
+            priority: 4 as const,
+            position: (idx + 1) * 1000,
+          };
+        }),
       );
     }
 
