@@ -1,15 +1,18 @@
 import {
   PROJECT_COLORS,
   batchCreateTasksSchema,
+  bulkDueDateSchema,
   createTaskSchema,
   reorderTaskSchema,
   toggleTaskSchema,
   updateTaskSchema,
+  type CompletedTasksResponseDto,
   type ProjectDto,
+  type RescheduleOverdueResponseDto,
   type TaskViewType,
   type ToggleTaskResponseDto,
 } from '@solva/shared';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tasks } from '../db/schema.js';
@@ -95,12 +98,48 @@ export function createTaskRoutes(db: SolvaDb) {
         .where(and(eq(tasks.userId, user.id), eq(tasks.isCompleted, false), gt(tasks.dueDate, today)))
         .orderBy(asc(tasks.dueDate), asc(tasks.priority), asc(tasks.position));
     } else if (view === 'completed') {
-      rows = await db
+      const rawLimit = Number(c.req.query('limit') ?? 30);
+      const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 30;
+      const rawCursor = c.req.query('cursor');
+
+      const sortTs = sql<Date>`coalesce(${tasks.completedAt}, ${tasks.updatedAt})`;
+      let cursorCondition;
+
+      if (rawCursor) {
+        const sepIdx = rawCursor.indexOf('|');
+        const tsPart = sepIdx >= 0 ? rawCursor.slice(0, sepIdx) : '';
+        const idPart = sepIdx >= 0 ? rawCursor.slice(sepIdx + 1) : '';
+        const cursorDate = new Date(tsPart);
+        if (!tsPart || Number.isNaN(cursorDate.getTime()) || !isValidUuid(idPart)) {
+          return jsonError(c, 400, 'VALIDATION_ERROR', 'Con trỏ phân trang không hợp lệ.');
+        }
+        cursorCondition = or(
+          lt(sortTs, cursorDate),
+          and(eq(sortTs, cursorDate), lt(tasks.id, idPart)),
+        );
+      }
+
+      const completedRows = await db
         .select()
         .from(tasks)
-        .where(and(eq(tasks.userId, user.id), eq(tasks.isCompleted, true)))
-        .orderBy(desc(tasks.completedAt), desc(tasks.updatedAt))
-        .limit(100);
+        .where(
+          cursorCondition
+            ? and(eq(tasks.userId, user.id), eq(tasks.isCompleted, true), cursorCondition)
+            : and(eq(tasks.userId, user.id), eq(tasks.isCompleted, true)),
+        )
+        .orderBy(desc(sortTs), desc(tasks.id))
+        .limit(limit + 1);
+
+      const hasMore = completedRows.length > limit;
+      const pageRows = hasMore ? completedRows.slice(0, limit) : completedRows;
+      const last = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && last ? `${(last.completedAt ?? last.updatedAt).toISOString()}|${last.id}` : null;
+
+      return c.json({
+        tasks: await enrichTaskDtos(db, user.id, pageRows),
+        nextCursor,
+      } satisfies CompletedTasksResponseDto);
     } else if (view === 'project') {
       if (!projectId) {
         return jsonError(c, 400, 'VALIDATION_ERROR', 'Vui lòng chọn một dự án hợp lệ.');
@@ -418,13 +457,65 @@ export function createTaskRoutes(db: SolvaDb) {
     const today =
       body?.today && /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : getLocalIsoDate();
 
-    const updated = await db
-      .update(tasks)
-      .set({ dueDate: today, updatedAt: new Date() })
-      .where(and(eq(tasks.userId, user.id), eq(tasks.isCompleted, false), lt(tasks.dueDate, today)))
-      .returning({ id: tasks.id });
+    const previousDueDates = await db.transaction(async (tx) => {
+      const overdueRows = await tx
+        .select({ id: tasks.id, dueDate: tasks.dueDate })
+        .from(tasks)
+        .where(and(eq(tasks.userId, user.id), eq(tasks.isCompleted, false), lt(tasks.dueDate, today)));
 
-    return c.json({ updatedCount: updated.length, today });
+      if (overdueRows.length > 0) {
+        await tx
+          .update(tasks)
+          .set({ dueDate: today, updatedAt: new Date() })
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              inArray(
+                tasks.id,
+                overdueRows.map((r) => r.id),
+              ),
+            ),
+          );
+      }
+
+      return overdueRows;
+    });
+
+    return c.json({
+      updatedCount: previousDueDates.length,
+      today,
+      previousDueDates,
+    } satisfies RescheduleOverdueResponseDto);
+  });
+
+  app.post('/tasks/bulk-due-date', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = bulkDueDateSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu cập nhật ngày hạn không hợp lệ.',
+      );
+    }
+
+    const updatedCount = await db.transaction(async (tx) => {
+      const now = new Date();
+      let count = 0;
+      for (const item of parsed.data.items) {
+        const res = await tx
+          .update(tasks)
+          .set({ dueDate: item.dueDate, updatedAt: now })
+          .where(and(eq(tasks.id, item.taskId), eq(tasks.userId, user.id)))
+          .returning({ id: tasks.id });
+        if (res.length > 0) count += 1;
+      }
+      return count;
+    });
+
+    return c.json({ ok: true, updatedCount });
   });
 
   app.patch('/tasks/reorder', async (c) => {

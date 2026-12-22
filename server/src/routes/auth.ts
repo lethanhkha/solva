@@ -1,11 +1,15 @@
 import {
+  changePasswordSchema,
+  deleteAccountSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
+  updateProfileSchema,
   type AuthConfigDto,
+  type SessionDto,
 } from '@solva/shared';
-import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { passwordResetTokens, sessions, users } from '../db/schema.js';
@@ -21,7 +25,7 @@ import {
 } from '../lib/auth.js';
 import { isEmailConfigured, sendPasswordResetEmail } from '../lib/mailer.js';
 import { getTurnstileSiteKey, verifyTurnstileToken } from '../lib/turnstile.js';
-import { createRequireAuth } from '../middleware/requireAuth.js';
+import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import {
   authRateLimit,
   checkLoginLockout,
@@ -31,6 +35,7 @@ import {
   jsonError,
   recordLoginFailure,
 } from '../middleware/security.js';
+import { isValidUuid } from '../middleware/validateUuid.js';
 
 const RESET_TOKEN_TTL_MS = 30 * 60_000;
 
@@ -59,7 +64,7 @@ export interface AuthRoutesOptions {
 }
 
 export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
-  const app = new Hono();
+  const app = new Hono<AuthEnv>();
   const requireAuth = createRequireAuth(db);
   const sendResetEmailFn = options?.sendResetEmail ?? sendPasswordResetEmail;
   const verifyTurnstileFn = options?.verifyTurnstile ?? verifyTurnstileToken;
@@ -385,6 +390,186 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
 
   app.get('/auth/me', requireAuth, (c) => {
     return c.json({ user: c.get('user') });
+  });
+
+  app.patch('/auth/me', requireAuth, async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = updateProfileSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Thông tin hồ sơ không hợp lệ.',
+      );
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({ fullName: parsed.data.fullName, updatedAt: new Date() })
+      .where(eq(users.id, user.id))
+      .returning({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        createdAt: users.createdAt,
+      });
+
+    if (!updated) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
+    }
+
+    return c.json({
+      user: {
+        id: updated.id,
+        email: updated.email,
+        fullName: updated.fullName,
+        createdAt: updated.createdAt.toISOString(),
+      },
+    });
+  });
+
+  app.post('/auth/change-password', requireAuth, authRateLimit, async (c) => {
+    const user = c.get('user');
+    const currentSessionId = c.get('sessionId');
+    const body = await c.req.json().catch(() => null);
+    const parsed = changePasswordSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu đổi mật khẩu không hợp lệ.',
+      );
+    }
+
+    const { currentPassword, newPassword, revokeOtherSessions } = parsed.data;
+    const rows = await db
+      .select({ id: users.id, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    const record = rows[0];
+    if (!record) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
+    }
+
+    const currentValid = await verifyPassword(currentPassword, record.passwordHash);
+    if (!currentValid) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Mật khẩu hiện tại không chính xác.');
+    }
+
+    if (newPassword === currentPassword) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+    }
+
+    const newPasswordHash = await hashPassword(newPassword);
+    const now = new Date();
+    let revokedCount = 0;
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ passwordHash: newPasswordHash, updatedAt: now })
+        .where(eq(users.id, user.id));
+
+      if (revokeOtherSessions) {
+        const deleted = await tx
+          .delete(sessions)
+          .where(and(eq(sessions.userId, user.id), ne(sessions.id, currentSessionId)))
+          .returning({ id: sessions.id });
+        revokedCount = deleted.length;
+      }
+    });
+
+    return c.json({ ok: true, revokedOtherSessions: revokedCount });
+  });
+
+  app.get('/auth/sessions', requireAuth, async (c) => {
+    const user = c.get('user');
+    const currentSessionId = c.get('sessionId');
+    const rows = await db
+      .select({
+        id: sessions.id,
+        userAgent: sessions.userAgent,
+        lastActiveAt: sessions.lastActiveAt,
+        createdAt: sessions.createdAt,
+        expiresAt: sessions.expiresAt,
+      })
+      .from(sessions)
+      .where(and(eq(sessions.userId, user.id), gt(sessions.expiresAt, new Date())))
+      .orderBy(desc(sessions.lastActiveAt), desc(sessions.createdAt));
+
+    const result: SessionDto[] = rows.map((row) => ({
+      id: row.id,
+      userAgent: row.userAgent,
+      lastActiveAt: row.lastActiveAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: row.expiresAt.toISOString(),
+      isCurrent: row.id === currentSessionId,
+    }));
+
+    return c.json({ sessions: result });
+  });
+
+  app.delete('/auth/sessions/:id', requireAuth, async (c) => {
+    const user = c.get('user');
+    const currentSessionId = c.get('sessionId');
+    const id = c.req.param('id');
+    if (!isValidUuid(id)) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Mã phiên đăng nhập không hợp lệ.');
+    }
+
+    const deleted = await db
+      .delete(sessions)
+      .where(and(eq(sessions.id, id), eq(sessions.userId, user.id)))
+      .returning({ id: sessions.id });
+
+    if (deleted.length === 0) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy phiên đăng nhập.');
+    }
+
+    const isCurrent = id === currentSessionId;
+    if (isCurrent) {
+      clearSessionCookie(c);
+    }
+
+    return c.json({ ok: true, isCurrent });
+  });
+
+  app.delete('/auth/account', requireAuth, authRateLimit, async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = deleteAccountSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu xác nhận không hợp lệ.',
+      );
+    }
+
+    const rows = await db
+      .select({ id: users.id, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    const record = rows[0];
+    if (!record) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
+    }
+
+    const passwordValid = await verifyPassword(parsed.data.password, record.passwordHash);
+    if (!passwordValid) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Mật khẩu xác nhận không chính xác.');
+    }
+
+    await db.delete(users).where(eq(users.id, user.id));
+    clearSessionCookie(c);
+
+    return c.json({ ok: true });
   });
 
   return app;

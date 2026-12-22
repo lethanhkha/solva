@@ -193,3 +193,36 @@ export const batchCreateTasksSchema = z.object({
     .min(1, 'Cần có ít nhất 1 công việc để lưu.')
     .max(20, 'Chỉ có thể thêm tối đa 20 công việc mỗi lượt.'),
 });
+
+export const updateProfileSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập họ và tên.')
+    .max(80, 'Họ và tên tối đa 80 ký tự.'),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại.'),
+  newPassword: z
+    .string()
+    .min(6, 'Mật khẩu mới cần có ít nhất 6 ký tự.')
+    .max(100, 'Mật khẩu tối đa 100 ký tự.'),
+  revokeOtherSessions: z.boolean().optional().default(true),
+});
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Vui lòng nhập mật khẩu để xác nhận xóa tài khoản.'),
+});
+
+export const bulkDueDateSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        taskId: uuidRefSchema('công việc'),
+        dueDate: dateStringSchema.nullable(),
+      }),
+    )
+    .min(1, 'Cần ít nhất 1 công việc để cập nhật.')
+    .max(200, 'Chỉ có thể cập nhật tối đa 200 công việc mỗi lượt.'),
+});

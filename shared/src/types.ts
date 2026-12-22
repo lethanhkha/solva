@@ -107,3 +107,23 @@ export interface AiStatusDto {
   enabled: boolean;
   model: string | null;
 }
+
+export interface SessionDto {
+  id: string;
+  userAgent: string;
+  lastActiveAt: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface CompletedTasksResponseDto {
+  tasks: TaskDto[];
+  nextCursor: string | null;
+}
+
+export interface RescheduleOverdueResponseDto {
+  updatedCount: number;
+  today: string;
+  previousDueDates: Array<{ id: string; dueDate: string | null }>;
+}

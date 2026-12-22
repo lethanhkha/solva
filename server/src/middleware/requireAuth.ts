@@ -24,6 +24,7 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
     const rows = await db
       .select({
         sessionId: sessions.id,
+        lastActiveAt: sessions.lastActiveAt,
         userId: users.id,
         email: users.email,
         fullName: users.fullName,
@@ -37,6 +38,18 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
     const match = rows[0];
     if (!match) {
       return jsonError(c, 401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    }
+
+    const now = new Date();
+    if (now.getTime() - match.lastActiveAt.getTime() > 5 * 60_000) {
+      try {
+        await db
+          .update(sessions)
+          .set({ lastActiveAt: now })
+          .where(eq(sessions.id, match.sessionId));
+      } catch {
+        // Bỏ qua lỗi nhỏ khi cập nhật lastActiveAt để không làm gián đoạn request chính
+      }
     }
 
     c.set('sessionId', match.sessionId);
