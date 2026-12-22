@@ -91,6 +91,7 @@ export function TaskItem({
   const canHaveSubtasks = allowSubtasks && !task.parentTaskId;
   const hasSubtasks = task.subtaskCount > 0;
   const allSubtasksDone = hasSubtasks && task.completedSubtaskCount === task.subtaskCount;
+  const overdueSubtasks = !task.isCompleted ? (task.overdueSubtaskCount ?? 0) : 0;
 
   return (
     <motion.div
@@ -254,12 +255,18 @@ export function TaskItem({
               setFocusSubtaskInput(false);
               setExpanded((v) => !v);
             }}
-            title={`Việc con: ${task.completedSubtaskCount}/${task.subtaskCount}`}
+            title={
+              overdueSubtasks > 0
+                ? `Việc con: ${task.completedSubtaskCount}/${task.subtaskCount} (${overdueSubtasks} việc quá hạn)`
+                : `Việc con: ${task.completedSubtaskCount}/${task.subtaskCount}`
+            }
             className={cn(
               'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-medium transition-colors cursor-pointer',
-              allSubtasksDone
-                ? 'bg-[var(--bg-sidebar)] text-[var(--status-success)]'
-                : 'bg-[var(--bg-sidebar)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+              overdueSubtasks > 0
+                ? 'bg-[var(--danger-soft)] text-[var(--status-danger)]'
+                : allSubtasksDone
+                  ? 'bg-[var(--bg-sidebar)] text-[var(--status-success)]'
+                  : 'bg-[var(--bg-sidebar)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
             )}
           >
             <ListChecks className="h-3 w-3" />

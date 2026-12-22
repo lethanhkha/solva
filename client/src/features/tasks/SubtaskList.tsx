@@ -4,9 +4,10 @@ import { CSS } from '@dnd-kit/utilities';
 import { createTaskSchema, type TaskDto } from '@solva/shared';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ApiClientError } from '../../lib/apiClient.js';
+import { ApiClientError, getErrorMessage } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
-import { formatDueDateLabel } from '../../lib/dateUtils.js';
+import { useWorkspace } from '../../app/WorkspaceContext.js';
+import { SubtaskDatePicker } from './SubtaskDatePicker.js';
 import { useSubtasks, useTaskMutations } from './useTasks.js';
 
 interface SubtaskListProps {
@@ -31,13 +32,17 @@ const PRIORITY_DOT: Record<number, string> = {
 
 function SubtaskRow({
   subtask,
+  parentDueDate,
   onToggle,
   onSelect,
+  onUpdateDueDate,
   onDelete,
 }: {
   subtask: TaskDto;
+  parentDueDate: string | null;
   onToggle: (task: TaskDto) => void;
   onSelect: (task: TaskDto) => void;
+  onUpdateDueDate: (task: TaskDto, nextDueDate: string | null) => void;
   onDelete: (task: TaskDto) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -50,8 +55,6 @@ function SubtaskRow({
         transition,
       }
     : undefined;
-
-  const dueInfo = formatDueDateLabel(subtask.dueDate);
 
   return (
     <div
@@ -114,16 +117,11 @@ function SubtaskRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {dueInfo && (
-          <span
-            className={cn(
-              'font-mono-tabular text-[11px]',
-              dueInfo.isOverdue ? 'text-[var(--status-danger)]' : 'text-[var(--text-muted)]',
-            )}
-          >
-            {dueInfo.text}
-          </span>
-        )}
+        <SubtaskDatePicker
+          value={subtask.dueDate}
+          parentDueDate={parentDueDate}
+          onChange={(nextDate) => onUpdateDueDate(subtask, nextDate)}
+        />
         {subtask.priority < 4 && (
           <span
             title={`Ưu tiên P${subtask.priority}`}
@@ -150,9 +148,11 @@ export function SubtaskList({
   autoFocusInput = false,
   onSelectSubtask,
 }: SubtaskListProps) {
+  const { showToast } = useWorkspace();
   const { data: subtasks = [], isLoading, isError, refetch } = useSubtasks(parentTask.id, true);
-  const { createTask, toggleTask, deleteTaskWithUndo, reorderTask } = useTaskMutations();
+  const { createTask, updateTask, toggleTask, deleteTaskWithUndo, reorderTask } = useTaskMutations();
   const [title, setTitle] = useState('');
+  const [draftDueDate, setDraftDueDate] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -171,6 +171,7 @@ export function SubtaskList({
       title,
       description: '',
       parentTaskId: parentTask.id,
+      dueDate: draftDueDate,
       priority: 4,
     });
     if (!parsed.success) {
@@ -182,6 +183,7 @@ export function SubtaskList({
     try {
       await createTask.mutateAsync(parsed.data);
       setTitle('');
+      setDraftDueDate(null);
       requestAnimationFrame(() => inputRef.current?.focus());
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể thêm việc con.');
@@ -242,10 +244,24 @@ export function SubtaskList({
                 <SubtaskRow
                   key={sub.id}
                   subtask={sub}
+                  parentDueDate={parentTask.dueDate}
                   onToggle={(s) =>
                     toggleTask.mutate({ id: s.id, isCompleted: !s.isCompleted, title: s.title })
                   }
                   onSelect={onSelectSubtask}
+                  onUpdateDueDate={(s, nextDate) => {
+                    updateTask.mutate(
+                      { id: s.id, dueDate: nextDate },
+                      {
+                        onError: (err) => {
+                          showToast({
+                            message: getErrorMessage(err, 'Không thể cập nhật hạn chót việc con.'),
+                            variant: 'error',
+                          });
+                        },
+                      },
+                    );
+                  }}
                   onDelete={deleteTaskWithUndo}
                 />
               ))}
@@ -276,6 +292,13 @@ export function SubtaskList({
           placeholder="Thêm việc con... (Enter để lưu)"
           readOnly={createTask.isPending}
           className="h-7 flex-1 rounded bg-transparent px-1 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-canvas)] focus:outline-none"
+        />
+        <SubtaskDatePicker
+          value={draftDueDate}
+          parentDueDate={parentTask.dueDate}
+          onChange={setDraftDueDate}
+          disabled={createTask.isPending}
+          showWhenEmpty
         />
         {title.trim().length > 0 && (
           <button

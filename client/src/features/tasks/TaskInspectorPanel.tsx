@@ -1,11 +1,11 @@
 import { updateTaskSchema, type TaskDto, type TaskPriority } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { ApiClientError, apiRequest } from '../../lib/apiClient.js';
-import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
+import { formatDueDateLabel, getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
 import { PriorityPicker } from './PriorityPicker.js';
@@ -396,12 +396,44 @@ export function TaskInspectorPanel() {
                     >
                       Ngày mai
                     </Button>
+                    {activeTask.parentTaskId && activeTask.parentDueDate && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setDueDate(activeTask.parentDueDate!)}
+                      >
+                        Theo việc cha
+                      </Button>
+                    )}
                     {dueDate && (
                       <Button type="button" size="sm" variant="ghost" onClick={() => setDueDate('')}>
                         Xóa
                       </Button>
                     )}
                   </div>
+                  {activeTask.parentTaskId &&
+                    activeTask.parentDueDate &&
+                    dueDate &&
+                    dueDate > activeTask.parentDueDate && (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-[var(--status-warning)]/30 bg-[var(--warning-soft)] px-2.5 py-1.5 text-[12px] text-[var(--status-warning)]">
+                        <span className="flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Hạn việc con đang sau hạn việc cha (
+                            {formatDueDateLabel(activeTask.parentDueDate)?.text ?? activeTask.parentDueDate}
+                            ).
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDueDate(activeTask.parentDueDate!)}
+                          className="shrink-0 font-medium underline hover:opacity-80 cursor-pointer"
+                        >
+                          Khớp hạn việc cha
+                        </button>
+                      </div>
+                    )}
                 </div>
 
                 <div>

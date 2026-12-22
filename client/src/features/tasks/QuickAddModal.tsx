@@ -8,6 +8,7 @@ import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
 import { PriorityPicker } from './PriorityPicker.js';
+import { SubtaskDatePicker } from './SubtaskDatePicker.js';
 import { useTaskMutations } from './useTasks.js';
 
 export function QuickAddModal() {
@@ -22,8 +23,9 @@ export function QuickAddModal() {
   const [dueDate, setDueDate] = useState<string>('');
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [showSubtasks, setShowSubtasks] = useState(false);
-  const [draftSubtasks, setDraftSubtasks] = useState<string[]>([]);
+  const [draftSubtasks, setDraftSubtasks] = useState<Array<{ title: string; dueDate: string | null }>>([]);
   const [subtaskInput, setSubtaskInput] = useState('');
+  const [subtaskDueDate, setSubtaskDueDate] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const subtaskInputRef = useRef<HTMLInputElement | null>(null);
@@ -41,6 +43,7 @@ export function QuickAddModal() {
     setShowSubtasks(false);
     setDraftSubtasks([]);
     setSubtaskInput('');
+    setSubtaskDueDate(null);
     setErrorMsg(null);
     const id = requestAnimationFrame(() => titleInputRef.current?.focus());
     return () => cancelAnimationFrame(id);
@@ -56,8 +59,9 @@ export function QuickAddModal() {
       setErrorMsg('Tối đa 20 việc con mỗi lượt.');
       return;
     }
-    setDraftSubtasks((prev) => [...prev, trimmed]);
+    setDraftSubtasks((prev) => [...prev, { title: trimmed, dueDate: subtaskDueDate }]);
     setSubtaskInput('');
+    setSubtaskDueDate(null);
     setErrorMsg(null);
     requestAnimationFrame(() => subtaskInputRef.current?.focus());
   };
@@ -66,7 +70,9 @@ export function QuickAddModal() {
     e.preventDefault();
     setErrorMsg(null);
     const pendingSub = subtaskInput.trim();
-    const finalSubtasks = pendingSub ? [...draftSubtasks, pendingSub] : draftSubtasks;
+    const finalSubtasks = pendingSub
+      ? [...draftSubtasks, { title: pendingSub, dueDate: subtaskDueDate }]
+      : draftSubtasks;
     const parsed = createTaskSchema.safeParse({
       title,
       description,
@@ -164,21 +170,33 @@ export function QuickAddModal() {
               <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
                 {draftSubtasks.map((sub, idx) => (
                   <li
-                    key={`${idx}-${sub}`}
+                    key={`${idx}-${sub.title}`}
                     className="flex items-center justify-between gap-2 rounded bg-[var(--bg-canvas)] px-2 py-1 text-[12.5px] text-[var(--text-primary)]"
                   >
-                    <span className="truncate">{sub}</span>
-                    <button
-                      type="button"
-                      aria-label={`Xóa việc con ${sub}`}
-                      onClick={() => {
-                        setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx));
-                        requestAnimationFrame(() => subtaskInputRef.current?.focus());
-                      }}
-                      className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+                    <span className="min-w-0 flex-1 truncate">{sub.title}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <SubtaskDatePicker
+                        value={sub.dueDate}
+                        parentDueDate={dueDate || null}
+                        onChange={(nextDate) =>
+                          setDraftSubtasks((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, dueDate: nextDate } : item)),
+                          )
+                        }
+                        showWhenEmpty
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Xóa việc con ${sub.title}`}
+                        onClick={() => {
+                          setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx));
+                          requestAnimationFrame(() => subtaskInputRef.current?.focus());
+                        }}
+                        className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--status-danger)] cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -204,6 +222,12 @@ export function QuickAddModal() {
                 }}
                 placeholder="Tên việc con (Enter để thêm)..."
                 className="h-7 flex-1 bg-transparent px-1 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+              <SubtaskDatePicker
+                value={subtaskDueDate}
+                parentDueDate={dueDate || null}
+                onChange={setSubtaskDueDate}
+                showWhenEmpty
               />
               {subtaskInput.trim().length > 0 && (
                 <button

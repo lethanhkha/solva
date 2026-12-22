@@ -118,7 +118,7 @@ export function useTaskMutations() {
       sectionId?: string | null;
       dueDate?: string | null;
       priority?: TaskPriority;
-      subtasks?: string[];
+      subtasks?: Array<string | { title: string; dueDate?: string | null }>;
     }) =>
       apiRequest<{ task: TaskDto }>('/tasks', {
         method: 'POST',
