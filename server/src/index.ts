@@ -19,10 +19,16 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
   console.log(`[solva-server] Listening on http://localhost:${info.port}`);
 });
 
-const shutdown = async () => {
-  server.close();
-  await conn.close();
-  process.exit(0);
+let shuttingDown = false;
+const shutdown = () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const forceTimer = setTimeout(() => process.exit(1), 10_000);
+  forceTimer.unref();
+  server.close(async () => {
+    await conn.close();
+    process.exit(0);
+  });
 };
 
 process.on('SIGINT', shutdown);
