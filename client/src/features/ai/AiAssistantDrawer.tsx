@@ -1,4 +1,5 @@
 import {
+  getPlanConfig,
   type AiChatMessage,
   type AiParseResponseDto,
   type AiProposedTaskDto,
@@ -11,11 +12,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bot, Check, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { apiRequest, ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
+import { queryKeys } from '../../lib/queryKeys.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useAuth } from '../auth/useAuth.js';
 import { useProjects } from '../projects/useProjects.js';
@@ -41,6 +44,7 @@ export function AiAssistantDrawer() {
   const { aiDrawerOpen, setAiDrawerOpen, showToast } = useWorkspace();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { data: projects = [] } = useProjects(false);
 
   const storageKey = user?.id ? `solva_ai_draft_${user.id}` : null;
@@ -49,6 +53,7 @@ export function AiAssistantDrawer() {
   const [history, setHistory] = useState<AiChatMessage[]>([]);
   const [proposedTasks, setProposedTasks] = useState<EditableProposedTask[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const hydratedKeyRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -91,7 +96,7 @@ export function AiAssistantDrawer() {
   useFocusTrap(drawerRef, aiDrawerOpen, () => setAiDrawerOpen(false));
 
   const statusQuery = useQuery({
-    queryKey: ['ai', 'status'],
+    queryKey: queryKeys.aiStatus,
     queryFn: () => apiRequest<AiStatusDto>('/ai/status'),
     staleTime: 60_000,
   });
@@ -104,6 +109,13 @@ export function AiAssistantDrawer() {
       }),
     onSuccess: (res, vars) => {
       setErrorMsg(null);
+      setQuotaExceeded(false);
+      if (res.quota) {
+        queryClient.setQueryData<AiStatusDto>(queryKeys.aiStatus, (prev) =>
+          prev ? { ...prev, quota: res.quota } : prev,
+        );
+        queryClient.setQueryData(queryKeys.billingQuota, res.quota);
+      }
       setHistory((prev) =>
         [
           ...prev,
@@ -116,6 +128,13 @@ export function AiAssistantDrawer() {
       requestAnimationFrame(() => promptInputRef.current?.focus());
     },
     onError: (err) => {
+      const details =
+        err instanceof ApiClientError
+          ? (err.details as { reason?: string } | undefined)
+          : undefined;
+      setQuotaExceeded(
+        details?.reason === 'AI_QUOTA_DAILY' || details?.reason === 'AI_QUOTA_MONTHLY',
+      );
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Không thể phân tích ghi chú.');
     },
   });
@@ -286,6 +305,29 @@ export function AiAssistantDrawer() {
                 </div>
               </div>
 
+              {/* Quota Bar */}
+              {statusQuery.data?.quota && (
+                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4 py-1.5 text-[11.5px]">
+                  <span className="text-[var(--text-secondary)]">
+                    Gói <strong>{getPlanConfig(statusQuery.data.quota.plan).name}</strong> · Còn{' '}
+                    <span className="font-mono-tabular font-semibold text-[var(--text-primary)]">
+                      {statusQuery.data.quota.remainingToday}/{statusQuery.data.quota.dailyLimit}
+                    </span>{' '}
+                    lượt hôm nay
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiDrawerOpen(false);
+                      navigate('/pricing');
+                    }}
+                    className="font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    Nâng gói
+                  </button>
+                </div>
+              )}
+
               {/* Chat Thread */}
               <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--bg-canvas)] p-3.5">
                 {statusQuery.data && !statusQuery.data.enabled && (
@@ -382,8 +424,20 @@ export function AiAssistantDrawer() {
                 )}
 
                 {errorMsg && (
-                  <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-text)]">
-                    {errorMsg}
+                  <div className="space-y-2 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-text)]">
+                    <p>{errorMsg}</p>
+                    {quotaExceeded && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiDrawerOpen(false);
+                          navigate('/pricing');
+                        }}
+                        className="font-semibold underline hover:opacity-80 cursor-pointer"
+                      >
+                        Xem bảng giá &amp; nâng gói ngay →
+                      </button>
+                    )}
                   </div>
                 )}
 

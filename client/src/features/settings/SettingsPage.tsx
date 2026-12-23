@@ -1,4 +1,9 @@
-import { changePasswordSchema, deleteAccountSchema, updateProfileSchema } from '@solva/shared';
+import {
+  changePasswordSchema,
+  deleteAccountSchema,
+  getPlanConfig,
+  updateProfileSchema,
+} from '@solva/shared';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -263,6 +268,26 @@ export function SettingsPage() {
                 </label>
                 <div className="flex h-9 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 text-[13px] text-[var(--text-muted)]">
                   {user?.email}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[13px] font-medium text-[var(--text-secondary)]">
+                  Gói dịch vụ AI
+                </label>
+                <div className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-2 text-[13px]">
+                  <span className="font-medium text-[var(--text-primary)]">
+                    Gói {getPlanConfig(user?.plan ?? 'free').name} (
+                    {getPlanConfig(user?.plan ?? 'free').aiDailyLimit} lượt/ngày ·{' '}
+                    {getPlanConfig(user?.plan ?? 'free').aiMonthlyLimit} lượt/tháng)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pricing')}
+                    className="font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    Nâng gói
+                  </button>
                 </div>
               </div>
 

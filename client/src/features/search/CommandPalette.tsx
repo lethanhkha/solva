@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CalendarRange,
   CheckCircle2,
+  Crown,
   Folder,
   FolderPlus,
   Inbox,
@@ -147,6 +148,16 @@ export function CommandPalette() {
         icon: CheckCircle2,
         onSelect: () => {
           navigate('/completed');
+          close();
+        },
+      },
+      {
+        id: 'open-pricing',
+        label: 'Bảng giá & hạn mức AI',
+        keywords: 'bang gia goi pro max free han muc quota ai pricing',
+        icon: Crown,
+        onSelect: () => {
+          navigate('/pricing');
           close();
         },
       },

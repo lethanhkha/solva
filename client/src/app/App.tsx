@@ -8,6 +8,7 @@ import { LoginPage } from '../features/auth/LoginPage.js';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute.js';
 import { RegisterPage } from '../features/auth/RegisterPage.js';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.js';
+import { PricingPage } from '../features/billing/PricingPage.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
 import { SettingsPage } from '../features/settings/SettingsPage.js';
 import { SmartViewPage } from '../features/tasks/SmartViewPage.js';
@@ -85,6 +86,7 @@ export function App() {
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/pricing" element={<PricingPage />} />
               <Route
                 element={
                   <ProtectedRoute>

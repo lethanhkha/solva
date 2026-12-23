@@ -1,3 +1,4 @@
+import { getPlanConfig } from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
@@ -6,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Crown,
   Inbox,
   LogOut,
   Menu,
@@ -401,7 +403,24 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         </LayoutGroup>
       </div>
 
-      <div className="border-t border-[var(--border-subtle)] pt-3">
+      <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            navigate('/pricing');
+          }}
+          className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5">
+            <Crown className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+            Gói {getPlanConfig(user?.plan ?? 'free').name}
+          </span>
+          <span className="text-[11px] font-semibold text-[var(--accent-primary)]">
+            {user?.plan === 'max' ? 'Chi tiết' : 'Nâng cấp'}
+          </span>
+        </button>
+
         <div className="flex items-center justify-between gap-2 px-1.5">
           <button
             type="button"
