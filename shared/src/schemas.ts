@@ -236,3 +236,7 @@ export const bulkDueDateSchema = z.object({
     .min(1, 'Cần ít nhất 1 công việc để cập nhật.')
     .max(200, 'Chỉ có thể cập nhật tối đa 200 công việc mỗi lượt.'),
 });
+
+export const upgradePlanSchema = z.object({
+  plan: z.enum(['free', 'pro', 'max'], { message: 'Gói dịch vụ không hợp lệ.' }),
+});

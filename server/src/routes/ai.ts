@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tasks } from '../db/schema.js';
 import { AiServiceError, getAiConfig, parseNoteWithAi } from '../lib/aiClient.js';
+import { getAiQuotaStatus, recordAiUsage } from '../lib/aiQuota.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { createRateLimiter, jsonError } from '../middleware/security.js';
 
@@ -19,8 +20,10 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
   const requireAuth = createRequireAuth(db);
   app.use('/ai/*', requireAuth);
 
-  app.get('/ai/status', (c) => {
-    return c.json(getAiConfig());
+  app.get('/ai/status', async (c) => {
+    const user = c.get('user');
+    const quota = await getAiQuotaStatus(db, user.id, user.plan);
+    return c.json({ ...getAiConfig(), quota });
   });
 
   app.post('/ai/parse', aiRateLimit, async (c) => {
@@ -33,6 +36,26 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
         400,
         'VALIDATION_ERROR',
         parsed.error.issues[0]?.message ?? 'Nội dung ghi chú không hợp lệ.',
+      );
+    }
+
+    const currentQuota = await getAiQuotaStatus(db, user.id, user.plan);
+    if (currentQuota.remainingToday <= 0) {
+      return jsonError(
+        c,
+        429,
+        'RATE_LIMITED',
+        `Bạn đã dùng hết ${currentQuota.dailyLimit} lượt Solva AI hôm nay. Vui lòng nâng cấp gói hoặc quay lại vào ngày mai.`,
+        { reason: 'AI_QUOTA_DAILY', quota: currentQuota },
+      );
+    }
+    if (currentQuota.remainingThisMonth <= 0) {
+      return jsonError(
+        c,
+        429,
+        'RATE_LIMITED',
+        `Bạn đã dùng hết ${currentQuota.monthlyLimit} lượt Solva AI trong tháng này. Vui lòng nâng cấp gói để tiếp tục sử dụng.`,
+        { reason: 'AI_QUOTA_MONTHLY', quota: currentQuota },
       );
     }
 
@@ -80,7 +103,9 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
         tasks: taskContext,
         fetchImpl,
       });
-      return c.json(result);
+      await recordAiUsage(db, user.id, result.model);
+      const updatedQuota = await getAiQuotaStatus(db, user.id, user.plan);
+      return c.json({ ...result, quota: updatedQuota });
     } catch (err) {
       if (err instanceof AiServiceError) {
         const code = err.status === 429 ? 'RATE_LIMITED' : 'UNKNOWN_ERROR';

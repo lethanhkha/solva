@@ -1,4 +1,4 @@
-import type { UserDto } from '@solva/shared';
+import type { PlanTier, UserDto } from '@solva/shared';
 import { and, eq, gt } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
 import type { SolvaDb } from '../db/index.js';
@@ -28,6 +28,7 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
         userId: users.id,
         email: users.email,
         fullName: users.fullName,
+        plan: users.plan,
         createdAt: users.createdAt,
       })
       .from(sessions)
@@ -57,6 +58,7 @@ export function createRequireAuth(db: SolvaDb): MiddlewareHandler<AuthEnv> {
       id: match.userId,
       email: match.email,
       fullName: match.fullName,
+      plan: (match.plan as PlanTier) ?? 'free',
       createdAt: match.createdAt.toISOString(),
     });
 

@@ -1,3 +1,5 @@
+import type { PlanConfigDto, PlanTier } from './types.js';
+
 export const PROJECT_COLORS = [
   { name: 'Slate', value: '#64748B' },
   { name: 'Blue', value: '#2563EB' },
@@ -28,3 +30,58 @@ export const PRIORITY_LABELS: Record<1 | 2 | 3 | 4, string> = {
   3: 'P3 — Thấp',
   4: 'P4 — Không ưu tiên',
 };
+
+export const PLAN_TIERS = ['free', 'pro', 'max'] as const satisfies readonly PlanTier[];
+
+export const PLAN_CONFIGS: PlanConfigDto[] = [
+  {
+    id: 'free',
+    name: 'Free',
+    priceMonthlyVnd: 0,
+    priceLabel: 'Miễn phí',
+    aiDailyLimit: 5,
+    aiMonthlyLimit: 20,
+    highlighted: false,
+    description: 'Phù hợp cho nhu cầu ghi chú và quản lý công việc cá nhân hằng ngày.',
+    features: [
+      '5 lượt gọi Solva AI mỗi ngày',
+      '20 lượt gọi Solva AI mỗi tháng',
+      'Đầy đủ tính năng công việc, dự án & subtask',
+    ],
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    priceMonthlyVnd: 79_000,
+    priceLabel: '79.000đ/tháng',
+    aiDailyLimit: 30,
+    aiMonthlyLimit: 200,
+    highlighted: true,
+    badge: 'Phổ biến',
+    description: 'Dành cho người dùng thường xuyên tách việc và hỏi đáp kế hoạch cùng Solva AI.',
+    features: [
+      '30 lượt gọi Solva AI mỗi ngày',
+      '200 lượt gọi Solva AI mỗi tháng',
+      'Ưu tiên hạn mức cao cho ghi chú dài & nhiều tác vụ',
+    ],
+  },
+  {
+    id: 'max',
+    name: 'Max',
+    priceMonthlyVnd: 199_000,
+    priceLabel: '199.000đ/tháng',
+    aiDailyLimit: 100,
+    aiMonthlyLimit: 1000,
+    highlighted: false,
+    description: 'Hạn mức tối đa cho người dùng cường độ cao, làm việc liên tục cả ngày.',
+    features: [
+      '100 lượt gọi Solva AI mỗi ngày',
+      '1.000 lượt gọi Solva AI mỗi tháng',
+      'Thoải mái hỏi đáp kế hoạch & tách việc không lo gián đoạn',
+    ],
+  },
+];
+
+export function getPlanConfig(plan: PlanTier): PlanConfigDto {
+  return PLAN_CONFIGS.find((p) => p.id === plan) ?? PLAN_CONFIGS[0]!;
+}

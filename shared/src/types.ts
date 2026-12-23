@@ -21,10 +21,38 @@ export interface AuthConfigDto {
   emailEnabled: boolean;
 }
 
+export type PlanTier = 'free' | 'pro' | 'max';
+
+export interface PlanConfigDto {
+  id: PlanTier;
+  name: string;
+  priceMonthlyVnd: number;
+  priceLabel: string;
+  aiDailyLimit: number;
+  aiMonthlyLimit: number;
+  highlighted: boolean;
+  badge?: string;
+  description: string;
+  features: string[];
+}
+
+export interface AiQuotaDto {
+  plan: PlanTier;
+  usedToday: number;
+  dailyLimit: number;
+  usedThisMonth: number;
+  monthlyLimit: number;
+  remainingToday: number;
+  remainingThisMonth: number;
+  resetsAtDaily: string;
+  resetsAtMonthly: string;
+}
+
 export interface UserDto {
   id: string;
   email: string;
   fullName: string;
+  plan: PlanTier;
   createdAt: string;
 }
 
@@ -103,11 +131,13 @@ export interface AiParseResponseDto {
   reply: string;
   tasks: AiProposedTaskDto[];
   model: string;
+  quota?: AiQuotaDto;
 }
 
 export interface AiStatusDto {
   enabled: boolean;
   model: string | null;
+  quota?: AiQuotaDto;
 }
 
 export interface SessionDto {

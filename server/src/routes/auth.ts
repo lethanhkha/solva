@@ -7,6 +7,7 @@ import {
   resetPasswordSchema,
   updateProfileSchema,
   type AuthConfigDto,
+  type PlanTier,
   type SessionDto,
 } from '@solva/shared';
 import { and, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
@@ -131,6 +132,7 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        plan: users.plan,
         createdAt: users.createdAt,
       });
 
@@ -154,6 +156,7 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
           id: created.id,
           email: created.email,
           fullName: created.fullName,
+          plan: (created.plan as PlanTier) ?? 'free',
           createdAt: created.createdAt.toISOString(),
         },
       },
@@ -241,6 +244,7 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
         id: user.id,
         email: user.email,
         fullName: user.fullName,
+        plan: (user.plan as PlanTier) ?? 'free',
         createdAt: user.createdAt.toISOString(),
       },
     });
@@ -413,6 +417,7 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        plan: users.plan,
         createdAt: users.createdAt,
       });
 
@@ -425,6 +430,7 @@ export function createAuthRoutes(db: SolvaDb, options?: AuthRoutesOptions) {
         id: updated.id,
         email: updated.email,
         fullName: updated.fullName,
+        plan: (updated.plan as PlanTier) ?? 'free',
         createdAt: updated.createdAt.toISOString(),
       },
     });

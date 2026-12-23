@@ -14,6 +14,7 @@ import {
 } from './middleware/security.js';
 import { createAiRoutes } from './routes/ai.js';
 import { createAuthRoutes } from './routes/auth.js';
+import { createBillingRoutes } from './routes/billing.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createProjectRoutes } from './routes/projects.js';
 import { createSearchRoutes } from './routes/search.js';
@@ -60,6 +61,7 @@ export function createApp(db: SolvaDb) {
   api.route('/', createProjectRoutes(db));
   api.route('/', createTaskRoutes(db));
   api.route('/', createSearchRoutes(db));
+  api.route('/', createBillingRoutes(db));
   api.route('/', createAiRoutes(db));
 
   app.route('/api/v1', api);
