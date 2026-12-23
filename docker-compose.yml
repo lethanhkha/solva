@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: solva-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: solva
+      POSTGRES_PASSWORD: solva_dev_password
+      POSTGRES_DB: solva_db
+    ports:
+      - '5434:5432'
+    volumes:
+      - solva_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U solva -d solva_db']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: solva-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3200
+      DATABASE_URL: postgresql://solva:solva_dev_password@postgres:5432/solva_db
+      APP_ORIGIN: http://localhost:3200
+    ports:
+      - '3200:3200'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3200/api/v1/health >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+volumes:
+  solva_pg_data:
