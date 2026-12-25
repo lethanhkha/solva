@@ -121,6 +121,25 @@ export const recurrenceIntervalSchema = z
   .min(1, 'Khoảng lặp lại tối thiểu là 1.')
   .max(30, 'Khoảng lặp lại tối đa là 30.');
 
+export const createTagSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tên nhãn.')
+    .max(40, 'Tên nhãn tối đa 40 ký tự.'),
+  color: hexColorSchema.default('#64748B'),
+});
+
+export const updateTagSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập tên nhãn.')
+    .max(40, 'Tên nhãn tối đa 40 ký tự.')
+    .optional(),
+  color: hexColorSchema.optional(),
+});
+
 export const createTaskSchema = z.object({
   title: z
     .string()
@@ -134,6 +153,7 @@ export const createTaskSchema = z.object({
   dueDate: dateStringSchema.nullable().optional(),
   recurrenceRule: recurrenceRuleSchema.nullable().optional(),
   recurrenceInterval: recurrenceIntervalSchema.optional(),
+  tagIds: z.array(uuidRefSchema('nhãn')).max(10, 'Mỗi công việc tối đa 10 nhãn.').optional(),
   priority: z
     .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
       message: 'Mức độ ưu tiên không hợp lệ.',
@@ -159,6 +179,7 @@ export const updateTaskSchema = z.object({
   dueDate: dateStringSchema.nullable().optional(),
   recurrenceRule: recurrenceRuleSchema.nullable().optional(),
   recurrenceInterval: recurrenceIntervalSchema.optional(),
+  tagIds: z.array(uuidRefSchema('nhãn')).max(10, 'Mỗi công việc tối đa 10 nhãn.').optional(),
   priority: z
     .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
       message: 'Mức độ ưu tiên không hợp lệ.',

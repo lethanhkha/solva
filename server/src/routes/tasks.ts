@@ -16,7 +16,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
-import { projects, sections, tasks } from '../db/schema.js';
+import { projects, sections, tags, taskTags, tasks } from '../db/schema.js';
 import { computeNextDueDate } from '../lib/recurrence.js';
 import { enrichSingleTaskDto, enrichTaskDtos } from '../lib/taskPresenter.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
@@ -65,10 +65,24 @@ export function createTaskRoutes(db: SolvaDb) {
     return null;
   }
 
+  async function assertTagOwnership(userId: string, tagIds: string[] | undefined): Promise<string | null> {
+    if (!tagIds || tagIds.length === 0) return null;
+    const uniqueIds = [...new Set(tagIds)];
+    const owned = await db
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.userId, userId), inArray(tags.id, uniqueIds)));
+    if (owned.length !== uniqueIds.length) {
+      return 'Nhãn không tồn tại hoặc không thuộc quyền sở hữu của bạn.';
+    }
+    return null;
+  }
+
   app.get('/tasks', async (c) => {
     const user = c.get('user');
     const view = (c.req.query('view') ?? 'today') as TaskViewType;
     const projectId = c.req.query('projectId');
+    const tagId = c.req.query('tagId');
     const today = c.req.query('today') ?? getLocalIsoDate();
     const includeCompleted = c.req.query('includeCompleted') === 'true';
 
@@ -172,6 +186,44 @@ export function createTaskRoutes(db: SolvaDb) {
               ),
         )
         .orderBy(asc(tasks.position), asc(tasks.createdAt));
+    } else if (view === 'tag') {
+      if (!tagId) {
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Vui lòng chọn một nhãn hợp lệ.');
+      }
+      if (!isValidUuid(tagId)) {
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Mã nhãn không hợp lệ.');
+      }
+      const tagRow = await db
+        .select({ id: tags.id })
+        .from(tags)
+        .where(and(eq(tags.id, tagId), eq(tags.userId, user.id)))
+        .limit(1);
+      if (tagRow.length === 0) {
+        return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy nhãn.');
+      }
+
+      const taggedIdsRows = await db
+        .select({ taskId: taskTags.taskId })
+        .from(taskTags)
+        .where(eq(taskTags.tagId, tagId));
+      const taggedIds = taggedIdsRows.map((r) => r.taskId);
+
+      rows =
+        taggedIds.length === 0
+          ? []
+          : await db
+              .select()
+              .from(tasks)
+              .where(
+                includeCompleted
+                  ? and(eq(tasks.userId, user.id), inArray(tasks.id, taggedIds))
+                  : and(
+                      eq(tasks.userId, user.id),
+                      inArray(tasks.id, taggedIds),
+                      eq(tasks.isCompleted, false),
+                    ),
+              )
+              .orderBy(asc(tasks.dueDate), asc(tasks.priority), asc(tasks.position));
     } else {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Chế độ xem không hợp lệ. Vui lòng tải lại trang.');
     }
@@ -248,9 +300,17 @@ export function createTaskRoutes(db: SolvaDb) {
       dueDate,
       recurrenceRule,
       recurrenceInterval,
+      tagIds,
       priority,
       subtasks: subtaskTitles,
     } = parsed.data;
+
+    if (tagIds && tagIds.length > 0) {
+      const tagErr = await assertTagOwnership(user.id, tagIds);
+      if (tagErr) {
+        return jsonError(c, 404, 'NOT_FOUND', tagErr);
+      }
+    }
 
     if (parentTaskId && subtaskTitles && subtaskTitles.length > 0) {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ tối đa 1 cấp công việc con.');
@@ -349,6 +409,14 @@ export function createTaskRoutes(db: SolvaDb) {
           };
         }),
       );
+    }
+
+    if (tagIds && tagIds.length > 0) {
+      const uniqueTagIds = [...new Set(tagIds)];
+      await db
+        .insert(taskTags)
+        .values(uniqueTagIds.map((tid) => ({ taskId: created.id, tagId: tid })))
+        .onConflictDoNothing();
     }
 
     return c.json({ task: await enrichSingleTaskDto(db, user.id, created) }, 201);
@@ -750,21 +818,46 @@ export function createTaskRoutes(db: SolvaDb) {
           }
         : {};
 
-    const [updated] = await db
-      .update(tasks)
-      .set({
-        ...parsed.data,
-        parentTaskId: nextParentTaskId,
-        projectId: nextProjectId,
-        sectionId: nextSectionId,
-        dueDate: nextDueDate,
-        recurrenceRule: nextRecurrenceRule,
-        recurrenceInterval: nextRecurrenceInterval,
-        ...completedPatch,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
-      .returning();
+    const { tagIds, ...taskPatch } = parsed.data;
+    if (tagIds !== undefined) {
+      const tagErr = await assertTagOwnership(user.id, tagIds);
+      if (tagErr) {
+        return jsonError(c, 404, 'NOT_FOUND', tagErr);
+      }
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(tasks)
+        .set({
+          ...taskPatch,
+          parentTaskId: nextParentTaskId,
+          projectId: nextProjectId,
+          sectionId: nextSectionId,
+          dueDate: nextDueDate,
+          recurrenceRule: nextRecurrenceRule,
+          recurrenceInterval: nextRecurrenceInterval,
+          ...completedPatch,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(tasks.id, id), eq(tasks.userId, user.id)))
+        .returning();
+
+      if (!row) return null;
+
+      if (tagIds !== undefined) {
+        await tx.delete(taskTags).where(eq(taskTags.taskId, id));
+        const uniqueTagIds = [...new Set(tagIds)];
+        if (uniqueTagIds.length > 0) {
+          await tx
+            .insert(taskTags)
+            .values(uniqueTagIds.map((tid) => ({ taskId: id, tagId: tid })))
+            .onConflictDoNothing();
+        }
+      }
+
+      return row;
+    });
 
     if (!updated) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
@@ -863,6 +956,17 @@ export function createTaskRoutes(db: SolvaDb) {
             position: sub.position,
           })),
         );
+      }
+
+      const sourceTags = await tx
+        .select({ tagId: taskTags.tagId })
+        .from(taskTags)
+        .where(eq(taskTags.taskId, sourceRow.id));
+      if (sourceTags.length > 0) {
+        await tx
+          .insert(taskTags)
+          .values(sourceTags.map((st) => ({ taskId: spawned.id, tagId: st.tagId })))
+          .onConflictDoNothing();
       }
 
       return spawned;

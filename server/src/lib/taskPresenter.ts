@@ -1,7 +1,7 @@
-import type { RecurrenceRule, TaskDto, TaskPriority } from '@solva/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { RecurrenceRule, TagSummaryDto, TaskDto, TaskPriority } from '@solva/shared';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { SolvaDb } from '../db/index.js';
-import { tasks } from '../db/schema.js';
+import { tags, taskTags, tasks } from '../db/schema.js';
 
 export type TaskRow = typeof tasks.$inferSelect;
 
@@ -62,6 +62,28 @@ export async function enrichTaskDtos(
     }
   }
 
+  const allRowIds = rows.map((r) => r.id);
+  const tagsMap = new Map<string, TagSummaryDto[]>();
+  if (allRowIds.length > 0) {
+    const tagRows = await db
+      .select({
+        taskId: taskTags.taskId,
+        id: tags.id,
+        name: tags.name,
+        color: tags.color,
+      })
+      .from(taskTags)
+      .innerJoin(tags, eq(taskTags.tagId, tags.id))
+      .where(and(eq(tags.userId, userId), inArray(taskTags.taskId, allRowIds)))
+      .orderBy(asc(tags.name));
+
+    for (const tr of tagRows) {
+      const list = tagsMap.get(tr.taskId) ?? [];
+      list.push({ id: tr.id, name: tr.name, color: tr.color });
+      tagsMap.set(tr.taskId, list);
+    }
+  }
+
   return rows.map((row) => {
     const counts = countsMap.get(row.id) ?? { total: 0, completed: 0, overdue: 0 };
     const parentInfo = row.parentTaskId ? parentMap.get(row.parentTaskId) : undefined;
@@ -88,6 +110,7 @@ export async function enrichTaskDtos(
             parentDueDate: parentInfo?.dueDate ?? null,
           }
         : {}),
+      tags: tagsMap.get(row.id) ?? [],
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

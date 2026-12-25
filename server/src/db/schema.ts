@@ -6,6 +6,7 @@ import {
   doublePrecision,
   index,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -173,5 +174,38 @@ export const tasks = pgTable(
     index('idx_tasks_parent')
       .on(table.userId, table.parentTaskId, table.position)
       .where(sql`${table.parentTaskId} IS NOT NULL`),
+  ],
+);
+
+export const tags = pgTable(
+  'tags',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#64748B'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_tags_name_len', sql`char_length(trim(${table.name})) BETWEEN 1 AND 40`),
+    index('idx_tags_user').on(table.userId, table.createdAt),
+  ],
+);
+
+export const taskTags = pgTable(
+  'task_tags',
+  {
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    tagId: uuid('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.tagId] }),
+    index('idx_task_tags_tag').on(table.tagId),
   ],
 );

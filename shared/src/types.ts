@@ -78,8 +78,19 @@ export interface SectionDto {
 }
 
 export type TaskPriority = 1 | 2 | 3 | 4;
-export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project';
+export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project' | 'tag';
 export type RecurrenceRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export interface TagSummaryDto {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface TagDto extends TagSummaryDto {
+  taskCount: number;
+  createdAt: string;
+}
 
 export interface TaskDto {
   id: string;
@@ -100,6 +111,7 @@ export interface TaskDto {
   overdueSubtaskCount?: number;
   parentTitle?: string | null;
   parentDueDate?: string | null;
+  tags: TagSummaryDto[];
   createdAt: string;
   updatedAt: string;
 }
