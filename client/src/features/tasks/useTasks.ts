@@ -1,6 +1,7 @@
 import type {
   CompletedTasksResponseDto,
   ProjectDto,
+  RecurrenceRule,
   RescheduleOverdueResponseDto,
   TaskDto,
   TaskPriority,
@@ -117,6 +118,8 @@ export function useTaskMutations() {
       projectId?: string | null;
       sectionId?: string | null;
       dueDate?: string | null;
+      recurrenceRule?: RecurrenceRule | null;
+      recurrenceInterval?: number;
       priority?: TaskPriority;
       subtasks?: Array<string | { title: string; dueDate?: string | null }>;
     }) =>
@@ -139,6 +142,8 @@ export function useTaskMutations() {
       projectId?: string | null;
       sectionId?: string | null;
       dueDate?: string | null;
+      recurrenceRule?: RecurrenceRule | null;
+      recurrenceInterval?: number;
       priority?: TaskPriority;
       isCompleted?: boolean;
     }) =>
@@ -163,16 +168,24 @@ export function useTaskMutations() {
       isCompleted,
       cascadeSubtasks,
       restoreSubtaskIds,
+      deleteSpawnedTaskId,
     }: {
       id: string;
       isCompleted: boolean;
       title?: string;
       cascadeSubtasks?: boolean;
       restoreSubtaskIds?: string[];
+      deleteSpawnedTaskId?: string;
     }) =>
       apiRequest<ToggleTaskResponseDto>(`/tasks/${id}/toggle`, {
         method: 'PATCH',
-        body: JSON.stringify({ isCompleted, cascadeSubtasks, restoreSubtaskIds }),
+        body: JSON.stringify({
+          isCompleted,
+          cascadeSubtasks,
+          restoreSubtaskIds,
+          today: getTodayIsoDate(),
+          deleteSpawnedTaskId,
+        }),
       }),
     onMutate: async ({ id, isCompleted, cascadeSubtasks, restoreSubtaskIds }) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
@@ -420,14 +433,18 @@ export function useTaskMutations() {
     onSuccess: (res, vars) => {
       invalidateAll();
       if (vars.isCompleted) {
+        const nextDue = res.nextRecurringTask?.dueDate;
         showToast({
-          message: `Đã hoàn thành "${res.task.title}"`,
+          message: nextDue
+            ? `Đã hoàn thành "${res.task.title}" · Lịch kế tiếp: ${nextDue.split('-').reverse().join('/')}`
+            : `Đã hoàn thành "${res.task.title}"`,
           actionLabel: 'Hoàn tác',
           onAction: () => {
             toggleTask.mutate({
               id: res.task.id,
               isCompleted: false,
               restoreSubtaskIds: res.affectedSubtaskIds,
+              deleteSpawnedTaskId: res.nextRecurringTask?.id,
             });
           },
         });

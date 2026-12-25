@@ -1,8 +1,16 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { ProjectDto, TaskDto } from '@solva/shared';
+import { formatRecurrenceLabel, type ProjectDto, type TaskDto } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, GripVertical, ListChecks, ListPlus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  ChevronRight,
+  GripVertical,
+  ListChecks,
+  ListPlus,
+  Repeat,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
@@ -73,6 +81,7 @@ export function TaskItem({
     : undefined;
 
   const dueInfo = formatDueDateLabel(task.dueDate);
+  const recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule, task.recurrenceInterval);
   const visuallyDone = task.isCompleted || completing;
 
   const handleCheckboxClick = () => {
@@ -216,7 +225,7 @@ export function TaskItem({
           )}
 
           {/* Mobile metadata row */}
-          {(project || dueInfo) && (
+          {(project || dueInfo || recurrenceLabel) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
               {project && (
                 <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
@@ -235,6 +244,12 @@ export function TaskItem({
                   )}
                 >
                   {dueInfo.text}
+                </span>
+              )}
+              {recurrenceLabel && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)]">
+                  <Repeat className="h-3 w-3" />
+                  <span>{recurrenceLabel}</span>
                 </span>
               )}
             </div>
@@ -298,6 +313,16 @@ export function TaskItem({
               style={{ backgroundColor: project.color }}
             />
             <span className="max-w-[110px] truncate">{project.name}</span>
+          </span>
+        )}
+
+        {recurrenceLabel && (
+          <span
+            title={`Lặp lại: ${recurrenceLabel}`}
+            className="hidden items-center gap-1 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] sm:inline-flex"
+          >
+            <Repeat className="h-3 w-3" />
+            <span className="whitespace-nowrap">{recurrenceLabel}</span>
           </span>
         )}
 

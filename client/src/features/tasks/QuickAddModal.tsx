@@ -1,4 +1,4 @@
-import { createTaskSchema, type TaskPriority } from '@solva/shared';
+import { createTaskSchema, type RecurrenceRule, type TaskPriority } from '@solva/shared';
 import { ListPlus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -8,6 +8,7 @@ import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
 import { PriorityPicker } from './PriorityPicker.js';
+import { RecurrencePicker } from './RecurrencePicker.js';
 import { SubtaskDatePicker } from './SubtaskDatePicker.js';
 import { useTaskMutations } from './useTasks.js';
 
@@ -21,6 +22,8 @@ export function QuickAddModal() {
   const [projectId, setProjectId] = useState<string>('');
   const [sectionId, setSectionId] = useState<string>('');
   const [dueDate, setDueDate] = useState<string>('');
+  const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule | null>(null);
+  const [recurrenceInterval, setRecurrenceInterval] = useState<number>(1);
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [showSubtasks, setShowSubtasks] = useState(false);
   const [draftSubtasks, setDraftSubtasks] = useState<Array<{ title: string; dueDate: string | null }>>([]);
@@ -39,6 +42,8 @@ export function QuickAddModal() {
     setProjectId(quickAddDefaults.projectId ?? '');
     setSectionId(quickAddDefaults.sectionId ?? '');
     setDueDate(quickAddDefaults.dueDate ?? '');
+    setRecurrenceRule(null);
+    setRecurrenceInterval(1);
     setPriority(4);
     setShowSubtasks(false);
     setDraftSubtasks([]);
@@ -79,6 +84,8 @@ export function QuickAddModal() {
       projectId: projectId || null,
       sectionId: projectId && sectionId ? sectionId : null,
       dueDate: dueDate || null,
+      recurrenceRule,
+      recurrenceInterval: recurrenceRule ? recurrenceInterval : 1,
       priority,
       subtasks: finalSubtasks.length > 0 ? finalSubtasks : undefined,
     });
@@ -350,6 +357,20 @@ export function QuickAddModal() {
                 </Button>
               )}
             </div>
+            <div className="mt-2">
+              <RecurrencePicker
+                id="quickadd-recurrence"
+                rule={recurrenceRule}
+                interval={recurrenceInterval}
+                onChange={(nextRule, nextInterval) => {
+                  setRecurrenceRule(nextRule);
+                  setRecurrenceInterval(nextInterval);
+                  if (nextRule && !dueDate) {
+                    setDueDate(getTodayIsoDate());
+                  }
+                }}
+              />
+            </div>
           </div>
         </div>
 
@@ -370,6 +391,20 @@ export function QuickAddModal() {
             <Button type="submit" variant="primary" disabled={createTask.isPending}>
               {createTask.isPending ? 'Đang lưu...' : 'Thêm việc'}
             </Button>
+            <div className="mt-2">
+              <RecurrencePicker
+                id="quickadd-recurrence"
+                rule={recurrenceRule}
+                interval={recurrenceInterval}
+                onChange={(nextRule, nextInterval) => {
+                  setRecurrenceRule(nextRule);
+                  setRecurrenceInterval(nextInterval);
+                  if (nextRule && !dueDate) {
+                    setDueDate(getTodayIsoDate());
+                  }
+                }}
+              />
+            </div>
           </div>
         </div>
       </form>

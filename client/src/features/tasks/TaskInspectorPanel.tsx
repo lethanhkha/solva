@@ -1,4 +1,4 @@
-import { updateTaskSchema, type TaskDto, type TaskPriority } from '@solva/shared';
+import { updateTaskSchema, type RecurrenceRule, type TaskDto, type TaskPriority } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -9,6 +9,7 @@ import { formatDueDateLabel, getTodayIsoDate, getTomorrowIsoDate } from '../../l
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
 import { PriorityPicker } from './PriorityPicker.js';
+import { RecurrencePicker } from './RecurrencePicker.js';
 import { SubtaskList } from './SubtaskList.js';
 import { useTaskDetail, useTaskMutations } from './useTasks.js';
 
@@ -25,6 +26,8 @@ export function TaskInspectorPanel() {
   const [projectId, setProjectId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule | null>(null);
+  const [recurrenceInterval, setRecurrenceInterval] = useState<number>(1);
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -44,6 +47,8 @@ export function TaskInspectorPanel() {
     setProjectId(activeTask.projectId ?? '');
     setSectionId(activeTask.sectionId ?? '');
     setDueDate(activeTask.dueDate ?? '');
+    setRecurrenceRule(activeTask.recurrenceRule ?? null);
+    setRecurrenceInterval(activeTask.recurrenceInterval ?? 1);
     setPriority(activeTask.priority);
     setErrorMsg(null);
   }, [activeTask]);
@@ -56,9 +61,11 @@ export function TaskInspectorPanel() {
       projectId !== (activeTask.projectId ?? '') ||
       sectionId !== (activeTask.sectionId ?? '') ||
       dueDate !== (activeTask.dueDate ?? '') ||
+      recurrenceRule !== (activeTask.recurrenceRule ?? null) ||
+      recurrenceInterval !== (activeTask.recurrenceInterval ?? 1) ||
       priority !== activeTask.priority
     );
-  }, [activeTask, title, description, projectId, sectionId, dueDate, priority]);
+  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, priority]);
 
   const buildPayload = useCallback(() => {
     if (!activeTask) return null;
@@ -75,9 +82,11 @@ export function TaskInspectorPanel() {
           projectId: projectId || null,
           sectionId: projectId && sectionId ? sectionId : null,
           dueDate: dueDate || null,
+          recurrenceRule,
+          recurrenceInterval: recurrenceRule ? recurrenceInterval : 1,
           priority,
         };
-  }, [activeTask, title, description, projectId, sectionId, dueDate, priority]);
+  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, priority]);
 
   const handleRequestClose = useCallback(async () => {
     if (!activeTask) {
@@ -435,6 +444,29 @@ export function TaskInspectorPanel() {
                       </div>
                     )}
                 </div>
+
+                {!activeTask.parentTaskId && (
+                  <div>
+                    <label
+                      htmlFor="inspector-recurrence"
+                      className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Lặp lại
+                    </label>
+                    <RecurrencePicker
+                      id="inspector-recurrence"
+                      rule={recurrenceRule}
+                      interval={recurrenceInterval}
+                      onChange={(nextRule, nextInterval) => {
+                        setRecurrenceRule(nextRule);
+                        setRecurrenceInterval(nextInterval);
+                        if (nextRule && !dueDate) {
+                          setDueDate(getTodayIsoDate());
+                        }
+                      }}
+                    />
+                  </div>
+                )}
 
                 <div>
                   <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
