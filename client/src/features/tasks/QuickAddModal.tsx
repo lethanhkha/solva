@@ -7,6 +7,7 @@ import { Modal } from '../../components/ui/Modal.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
+import { TagPicker } from '../tags/TagPicker.js';
 import { PriorityPicker } from './PriorityPicker.js';
 import { RecurrencePicker } from './RecurrencePicker.js';
 import { SubtaskDatePicker } from './SubtaskDatePicker.js';
@@ -24,6 +25,7 @@ export function QuickAddModal() {
   const [dueDate, setDueDate] = useState<string>('');
   const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule | null>(null);
   const [recurrenceInterval, setRecurrenceInterval] = useState<number>(1);
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [showSubtasks, setShowSubtasks] = useState(false);
   const [draftSubtasks, setDraftSubtasks] = useState<Array<{ title: string; dueDate: string | null }>>([]);
@@ -44,6 +46,7 @@ export function QuickAddModal() {
     setDueDate(quickAddDefaults.dueDate ?? '');
     setRecurrenceRule(null);
     setRecurrenceInterval(1);
+    setTagIds(quickAddDefaults.tagIds ?? []);
     setPriority(4);
     setShowSubtasks(false);
     setDraftSubtasks([]);
@@ -86,6 +89,7 @@ export function QuickAddModal() {
       dueDate: dueDate || null,
       recurrenceRule,
       recurrenceInterval: recurrenceRule ? recurrenceInterval : 1,
+      tagIds,
       priority,
       subtasks: finalSubtasks.length > 0 ? finalSubtasks : undefined,
     });
@@ -273,6 +277,13 @@ export function QuickAddModal() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
+              Nhãn
+            </span>
+            <TagPicker selectedTagIds={tagIds} onChange={setTagIds} />
           </div>
 
           <div>

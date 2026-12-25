@@ -7,6 +7,7 @@ export interface QuickAddDefaults {
   projectId?: string | null;
   sectionId?: string | null;
   dueDate?: string | null;
+  tagIds?: string[];
 }
 
 interface WorkspaceContextValue {

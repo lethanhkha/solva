@@ -225,8 +225,8 @@ export function TaskItem({
           )}
 
           {/* Mobile metadata row */}
-          {(project || dueInfo || recurrenceLabel) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
+          {(project || dueInfo || recurrenceLabel || (task.tags && task.tags.length > 0)) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden">
               {project && (
                 <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                   <span
@@ -234,6 +234,23 @@ export function TaskItem({
                     style={{ backgroundColor: project.color }}
                   />
                   <span className="max-w-[120px] truncate">{project.name}</span>
+                </span>
+              )}
+              {task.tags?.slice(0, 3).map((tag) => (
+                <span
+                  key={tag.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]"
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: tag.color }}
+                  />
+                  <span className="max-w-[90px] truncate">{tag.name}</span>
+                </span>
+              ))}
+              {task.tags && task.tags.length > 3 && (
+                <span className="text-[10.5px] text-[var(--text-muted)]">
+                  +{task.tags.length - 3}
                 </span>
               )}
               {dueInfo && (
@@ -304,6 +321,26 @@ export function TaskItem({
           >
             <ListPlus className="h-3.5 w-3.5" />
           </button>
+        )}
+
+        {task.tags && task.tags.length > 0 && (
+          <div className="hidden items-center gap-1 sm:flex">
+            {task.tags.slice(0, 2).map((tag) => (
+              <span
+                key={tag.id}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: tag.color }}
+                />
+                <span className="max-w-[76px] truncate">{tag.name}</span>
+              </span>
+            ))}
+            {task.tags.length > 2 && (
+              <span className="text-[10.5px] text-[var(--text-muted)]">+{task.tags.length - 2}</span>
+            )}
+          </div>
         )}
 
         {project && (

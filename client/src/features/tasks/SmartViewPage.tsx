@@ -11,16 +11,17 @@ import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
 import { cn } from '../../lib/cn.js';
 import { formatTodayHeading, formatUpcomingDateHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
 import { useProjects } from '../projects/useProjects.js';
+import { useTags } from '../tags/useTags.js';
 import { InlineQuickAdd } from './InlineQuickAdd.js';
 import { TaskItem } from './TaskItem.js';
 import { useCompletedTasks, useTaskMutations, useTasks } from './useTasks.js';
 
 interface SmartViewPageProps {
-  view: Exclude<TaskViewType, 'project'>;
+  view: Exclude<TaskViewType, 'project' | 'tag'>;
 }
 
 const VIEW_META: Record<
-  Exclude<TaskViewType, 'project'>,
+  Exclude<TaskViewType, 'project' | 'tag'>,
   { title: string; emptyTitle: string; emptyDesc: string }
 > = {
   today: {
@@ -70,16 +71,21 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
   const isError = isCompletedView ? completedQuery.isError : listQuery.isError;
   const refetch = isCompletedView ? completedQuery.refetch : listQuery.refetch;
   const { data: projects = [] } = useProjects(true);
+  const { data: tags = [] } = useTags();
   const { toggleTask, deleteTaskWithUndo, rescheduleOverdue, reorderTask } = useTaskMutations();
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
+  const [tagFilter, setTagFilter] = useState<string>('all');
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const today = getTodayIsoDate();
 
   const filteredTasks = useMemo(() => {
-    if (priorityFilter === 'all') return tasks;
-    return tasks.filter((t) => t.priority === priorityFilter);
-  }, [tasks, priorityFilter]);
+    return tasks.filter((t) => {
+      if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (tagFilter !== 'all' && !(t.tags ?? []).some((tg) => tg.id === tagFilter)) return false;
+      return true;
+    });
+  }, [tasks, priorityFilter, tagFilter]);
 
   const overdueTasks = useMemo(
     () => (view === 'today' ? filteredTasks.filter((t) => t.dueDate && t.dueDate < today) : []),
@@ -158,6 +164,22 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {view !== 'completed' && tags.length > 0 && (
+              <select
+                aria-label="Lọc theo nhãn"
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
+              >
+                <option value="all">Tất cả nhãn</option>
+                {tags.map((tg) => (
+                  <option key={tg.id} value={tg.id}>
+                    #{tg.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
             {view !== 'completed' && (
               <div
                 role="group"

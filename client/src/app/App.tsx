@@ -11,6 +11,7 @@ import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.js';
 import { PricingPage } from '../features/billing/PricingPage.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
 import { SettingsPage } from '../features/settings/SettingsPage.js';
+import { TagViewPage } from '../features/tags/TagViewPage.js';
 import { SmartViewPage } from '../features/tasks/SmartViewPage.js';
 import { UNAUTHORIZED_EVENT } from '../lib/apiClient.js';
 import { queryKeys } from '../lib/queryKeys.js';
@@ -100,6 +101,7 @@ export function App() {
                 <Route path="/upcoming" element={<SmartViewPage view="upcoming" />} />
                 <Route path="/completed" element={<SmartViewPage view="completed" />} />
                 <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+                <Route path="/tags/:tagId" element={<TagViewPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/today" replace />} />

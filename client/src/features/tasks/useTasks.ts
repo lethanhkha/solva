@@ -47,17 +47,19 @@ function isCompletedInfiniteData(
 
 export function useTasks(
   view: TaskViewType,
-  projectId?: string,
+  entityId?: string,
   includeCompleted = false,
   enabled = true,
 ) {
   const today = getTodayIsoDate();
+  const isEntityView = view === 'project' || view === 'tag';
   return useQuery({
-    queryKey: queryKeys.tasks(view, projectId, includeCompleted),
-    enabled: enabled && (view !== 'project' || Boolean(projectId)),
+    queryKey: queryKeys.tasks(view, entityId, includeCompleted),
+    enabled: enabled && (!isEntityView || Boolean(entityId)),
     queryFn: async () => {
       const params = new URLSearchParams({ view, today });
-      if (projectId) params.set('projectId', projectId);
+      if (view === 'project' && entityId) params.set('projectId', entityId);
+      if (view === 'tag' && entityId) params.set('tagId', entityId);
       if (includeCompleted) params.set('includeCompleted', 'true');
       const res = await apiRequest<{ tasks: TaskDto[] }>(`/tasks?${params.toString()}`);
       return res.tasks;
@@ -108,6 +110,7 @@ export function useTaskMutations() {
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['tasks'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.tags });
   };
 
   const createTask = useMutation({
@@ -120,6 +123,7 @@ export function useTaskMutations() {
       dueDate?: string | null;
       recurrenceRule?: RecurrenceRule | null;
       recurrenceInterval?: number;
+      tagIds?: string[];
       priority?: TaskPriority;
       subtasks?: Array<string | { title: string; dueDate?: string | null }>;
     }) =>
@@ -144,6 +148,7 @@ export function useTaskMutations() {
       dueDate?: string | null;
       recurrenceRule?: RecurrenceRule | null;
       recurrenceInterval?: number;
+      tagIds?: string[];
       priority?: TaskPriority;
       isCompleted?: boolean;
     }) =>

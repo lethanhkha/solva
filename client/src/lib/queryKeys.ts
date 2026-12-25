@@ -7,6 +7,7 @@ export const queryKeys = {
   billingPlans: ['billing', 'plans'] as const,
   billingQuota: ['billing', 'quota'] as const,
   projects: (includeArchived = false) => ['projects', { includeArchived }] as const,
+  tags: ['tags'] as const,
   sections: (projectId: string) => ['sections', projectId] as const,
   tasks: (view: TaskViewType, projectId?: string, includeCompleted = false) =>
     ['tasks', view, projectId ?? null, includeCompleted] as const,

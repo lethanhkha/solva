@@ -19,6 +19,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Tag,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -27,6 +28,8 @@ import { Button } from '../components/ui/Button.js';
 import { useAuth } from '../features/auth/useAuth.js';
 import { ProjectModal } from '../features/projects/ProjectModal.js';
 import { useProjects } from '../features/projects/useProjects.js';
+import { TagModal } from '../features/tags/TagModal.js';
+import { useTags } from '../features/tags/useTags.js';
 import { CommandPalette } from '../features/search/CommandPalette.js';
 import { ShortcutsModal } from '../features/search/ShortcutsModal.js';
 import { QuickAddModal } from '../features/tasks/QuickAddModal.js';
@@ -96,11 +99,13 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
   } = useWorkspace();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { data: allProjects = [] } = useProjects(true);
+  const { data: allTags = [] } = useTags();
   const { data: inboxTasks = [] } = useTasks('inbox');
   const { data: todayTasks = [] } = useTasks('today');
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
   useFocusTrap(mobileDrawerRef, mobileMenuOpen, () => setMobileMenuOpen(false));
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(() => {
@@ -400,6 +405,66 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
             </div>
           )}
         </div>
+
+        <div className="pt-2">
+          <div className="mb-1.5 flex items-center justify-between px-2.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Nhãn
+            </span>
+            <button
+              type="button"
+              onClick={() => setTagModalOpen(true)}
+              aria-label="Tạo nhãn mới"
+              title="Tạo nhãn mới"
+              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {allTags.length === 0 ? (
+            <p className="px-2.5 text-[12px] text-[var(--text-muted)]">Chưa có nhãn nào</p>
+          ) : (
+            <div className="space-y-0.5">
+              {allTags.map((t) => (
+                <NavLink
+                  key={t.id}
+                  to={`/tags/${t.id}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'text-[var(--accent-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[var(--accent-soft)]"
+                        />
+                      )}
+                      <span className="relative z-10 flex min-w-0 items-center gap-2">
+                        <Tag className="h-3.5 w-3.5 shrink-0" style={{ color: t.color }} />
+                        <span className="truncate">{t.name}</span>
+                      </span>
+                      {t.taskCount > 0 && (
+                        <span className="relative z-10 font-mono-tabular shrink-0 text-[11px] text-[var(--text-muted)]">
+                          {t.taskCount}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          )}
+        </div>
         </LayoutGroup>
       </div>
 
@@ -635,6 +700,11 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
         open={projectModalOpen}
         onClose={() => setProjectModalOpen(false)}
         onCreated={(p) => navigate(`/projects/${p.id}`)}
+      />
+      <TagModal
+        open={tagModalOpen}
+        onClose={() => setTagModalOpen(false)}
+        onSaved={(t) => navigate(`/tags/${t.id}`)}
       />
       <QuickAddModal />
       <TaskInspectorPanel />

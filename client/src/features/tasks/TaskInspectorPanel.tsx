@@ -8,6 +8,7 @@ import { ApiClientError, apiRequest } from '../../lib/apiClient.js';
 import { formatDueDateLabel, getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
+import { TagPicker } from '../tags/TagPicker.js';
 import { PriorityPicker } from './PriorityPicker.js';
 import { RecurrencePicker } from './RecurrencePicker.js';
 import { SubtaskList } from './SubtaskList.js';
@@ -28,6 +29,7 @@ export function TaskInspectorPanel() {
   const [dueDate, setDueDate] = useState('');
   const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule | null>(null);
   const [recurrenceInterval, setRecurrenceInterval] = useState<number>(1);
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<TaskPriority>(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -49,12 +51,15 @@ export function TaskInspectorPanel() {
     setDueDate(activeTask.dueDate ?? '');
     setRecurrenceRule(activeTask.recurrenceRule ?? null);
     setRecurrenceInterval(activeTask.recurrenceInterval ?? 1);
+    setTagIds(activeTask.tags?.map((t) => t.id) ?? []);
     setPriority(activeTask.priority);
     setErrorMsg(null);
   }, [activeTask]);
 
   const isDirty = useMemo(() => {
     if (!activeTask) return false;
+    const origTags = (activeTask.tags ?? []).map((t) => t.id).sort().join(',');
+    const nextTags = [...tagIds].sort().join(',');
     return (
       title !== activeTask.title ||
       description !== activeTask.description ||
@@ -63,9 +68,10 @@ export function TaskInspectorPanel() {
       dueDate !== (activeTask.dueDate ?? '') ||
       recurrenceRule !== (activeTask.recurrenceRule ?? null) ||
       recurrenceInterval !== (activeTask.recurrenceInterval ?? 1) ||
+      origTags !== nextTags ||
       priority !== activeTask.priority
     );
-  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, priority]);
+  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, tagIds, priority]);
 
   const buildPayload = useCallback(() => {
     if (!activeTask) return null;
@@ -74,6 +80,7 @@ export function TaskInspectorPanel() {
           title,
           description,
           dueDate: dueDate || null,
+          tagIds,
           priority,
         }
       : {
@@ -84,9 +91,10 @@ export function TaskInspectorPanel() {
           dueDate: dueDate || null,
           recurrenceRule,
           recurrenceInterval: recurrenceRule ? recurrenceInterval : 1,
+          tagIds,
           priority,
         };
-  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, priority]);
+  }, [activeTask, title, description, projectId, sectionId, dueDate, recurrenceRule, recurrenceInterval, tagIds, priority]);
 
   const handleRequestClose = useCallback(async () => {
     if (!activeTask) {
@@ -467,6 +475,13 @@ export function TaskInspectorPanel() {
                     />
                   </div>
                 )}
+
+                <div>
+                  <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Nhãn
+                  </span>
+                  <TagPicker selectedTagIds={tagIds} onChange={setTagIds} />
+                </div>
 
                 <div>
                   <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
