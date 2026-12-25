@@ -1,4 +1,4 @@
-import type { PlanConfigDto, PlanTier } from './types.js';
+import type { PlanConfigDto, PlanTier, RecurrenceRule } from './types.js';
 
 export const PROJECT_COLORS = [
   { name: 'Slate', value: '#64748B' },
@@ -84,4 +84,20 @@ export const PLAN_CONFIGS: PlanConfigDto[] = [
 
 export function getPlanConfig(plan: PlanTier): PlanConfigDto {
   return PLAN_CONFIGS.find((p) => p.id === plan) ?? PLAN_CONFIGS[0]!;
+}
+
+export const RECURRENCE_RULES = [
+  'daily',
+  'weekdays',
+  'weekly',
+  'monthly',
+] as const satisfies readonly RecurrenceRule[];
+
+export function formatRecurrenceLabel(rule: RecurrenceRule | null, interval = 1): string | null {
+  if (!rule) return null;
+  const n = Math.max(1, Math.floor(interval));
+  if (rule === 'daily') return n === 1 ? 'Hằng ngày' : `Mỗi ${n} ngày`;
+  if (rule === 'weekdays') return 'Thứ 2 – Thứ 6';
+  if (rule === 'weekly') return n === 1 ? 'Hằng tuần' : `Mỗi ${n} tuần`;
+  return n === 1 ? 'Hằng tháng' : `Mỗi ${n} tháng`;
 }

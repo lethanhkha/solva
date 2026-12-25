@@ -1,4 +1,4 @@
-import type { TaskDto, TaskPriority } from '@solva/shared';
+import type { RecurrenceRule, TaskDto, TaskPriority } from '@solva/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { SolvaDb } from '../db/index.js';
 import { tasks } from '../db/schema.js';
@@ -73,6 +73,8 @@ export async function enrichTaskDtos(
       title: row.title,
       description: row.description,
       dueDate: row.dueDate,
+      recurrenceRule: (row.recurrenceRule as RecurrenceRule | null) ?? null,
+      recurrenceInterval: row.recurrenceInterval ?? 1,
       priority: row.priority as TaskPriority,
       isCompleted: row.isCompleted,
       completedAt: row.completedAt ? row.completedAt.toISOString() : null,

@@ -111,6 +111,16 @@ export const subtaskDraftInputSchema = z.union([
   }),
 ]);
 
+export const recurrenceRuleSchema = z.enum(['daily', 'weekdays', 'weekly', 'monthly'], {
+  message: 'Chu kỳ lặp lại không hợp lệ.',
+});
+
+export const recurrenceIntervalSchema = z
+  .number({ message: 'Khoảng lặp lại không hợp lệ.' })
+  .int('Khoảng lặp lại phải là số nguyên.')
+  .min(1, 'Khoảng lặp lại tối thiểu là 1.')
+  .max(30, 'Khoảng lặp lại tối đa là 30.');
+
 export const createTaskSchema = z.object({
   title: z
     .string()
@@ -122,6 +132,8 @@ export const createTaskSchema = z.object({
   projectId: uuidRefSchema('dự án').nullable().optional(),
   sectionId: uuidRefSchema('phân mục').nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
+  recurrenceRule: recurrenceRuleSchema.nullable().optional(),
+  recurrenceInterval: recurrenceIntervalSchema.optional(),
   priority: z
     .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
       message: 'Mức độ ưu tiên không hợp lệ.',
@@ -145,6 +157,8 @@ export const updateTaskSchema = z.object({
   projectId: uuidRefSchema('dự án').nullable().optional(),
   sectionId: uuidRefSchema('phân mục').nullable().optional(),
   dueDate: dateStringSchema.nullable().optional(),
+  recurrenceRule: recurrenceRuleSchema.nullable().optional(),
+  recurrenceInterval: recurrenceIntervalSchema.optional(),
   priority: z
     .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
       message: 'Mức độ ưu tiên không hợp lệ.',
@@ -158,6 +172,8 @@ export const toggleTaskSchema = z.object({
   isCompleted: z.boolean({ message: 'Trạng thái hoàn thành không hợp lệ.' }).optional(),
   cascadeSubtasks: z.boolean().optional(),
   restoreSubtaskIds: z.array(uuidRefSchema('công việc con')).max(200).optional(),
+  today: dateStringSchema.optional(),
+  deleteSpawnedTaskId: uuidRefSchema('công việc lặp kế tiếp').optional(),
 });
 
 export const reorderTaskSchema = z.object({

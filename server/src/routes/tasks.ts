@@ -8,6 +8,7 @@ import {
   updateTaskSchema,
   type CompletedTasksResponseDto,
   type ProjectDto,
+  type RecurrenceRule,
   type RescheduleOverdueResponseDto,
   type TaskViewType,
   type ToggleTaskResponseDto,
@@ -16,6 +17,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizz
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tasks } from '../db/schema.js';
+import { computeNextDueDate } from '../lib/recurrence.js';
 import { enrichSingleTaskDto, enrichTaskDtos } from '../lib/taskPresenter.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
 import { jsonError } from '../middleware/security.js';
@@ -244,12 +246,18 @@ export function createTaskRoutes(db: SolvaDb) {
       projectId,
       sectionId,
       dueDate,
+      recurrenceRule,
+      recurrenceInterval,
       priority,
       subtasks: subtaskTitles,
     } = parsed.data;
 
     if (parentTaskId && subtaskTitles && subtaskTitles.length > 0) {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ tối đa 1 cấp công việc con.');
+    }
+
+    if (parentTaskId && recurrenceRule) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ lặp lại cho công việc chính.');
     }
 
     let resolvedProjectId = projectId ?? null;
@@ -295,6 +303,11 @@ export function createTaskRoutes(db: SolvaDb) {
           : and(eq(tasks.userId, user.id), isNull(tasks.parentTaskId)),
       );
 
+    const resolvedRecurrenceRule = recurrenceRule ?? null;
+    const resolvedRecurrenceInterval = resolvedRecurrenceRule ? (recurrenceInterval ?? 1) : 1;
+    const resolvedDueDate =
+      dueDate ?? (resolvedRecurrenceRule ? getLocalIsoDate() : null);
+
     const [created] = await db
       .insert(tasks)
       .values({
@@ -304,7 +317,9 @@ export function createTaskRoutes(db: SolvaDb) {
         parentTaskId: parentTaskId ?? null,
         projectId: resolvedProjectId,
         sectionId: resolvedSectionId,
-        dueDate: dueDate ?? null,
+        dueDate: resolvedDueDate,
+        recurrenceRule: resolvedRecurrenceRule,
+        recurrenceInterval: resolvedRecurrenceInterval,
         priority,
         position: Number(maxPos?.max ?? 0) + 1000,
       })
@@ -702,6 +717,31 @@ export function createTaskRoutes(db: SolvaDb) {
       }
     }
 
+    if (nextParentTaskId !== null && parsed.data.recurrenceRule) {
+      return jsonError(c, 400, 'VALIDATION_ERROR', 'Chỉ hỗ trợ lặp lại cho công việc chính.');
+    }
+
+    const nextRecurrenceRule =
+      nextParentTaskId !== null
+        ? null
+        : parsed.data.recurrenceRule !== undefined
+          ? parsed.data.recurrenceRule
+          : existing.recurrenceRule;
+
+    const nextRecurrenceInterval =
+      nextRecurrenceRule === null
+        ? 1
+        : parsed.data.recurrenceInterval !== undefined
+          ? parsed.data.recurrenceInterval
+          : existing.recurrenceInterval;
+
+    const nextDueDate =
+      parsed.data.dueDate !== undefined
+        ? parsed.data.dueDate
+        : nextRecurrenceRule && !existing.dueDate
+          ? getLocalIsoDate()
+          : existing.dueDate;
+
     const completedPatch =
       parsed.data.isCompleted !== undefined
         ? {
@@ -717,6 +757,9 @@ export function createTaskRoutes(db: SolvaDb) {
         parentTaskId: nextParentTaskId,
         projectId: nextProjectId,
         sectionId: nextSectionId,
+        dueDate: nextDueDate,
+        recurrenceRule: nextRecurrenceRule,
+        recurrenceInterval: nextRecurrenceInterval,
         ...completedPatch,
         updatedAt: new Date(),
       })
@@ -761,6 +804,70 @@ export function createTaskRoutes(db: SolvaDb) {
       );
     }
 
+    const today = parsed.data.today ?? getLocalIsoDate();
+
+    type DbTx = Parameters<Parameters<SolvaDb['transaction']>[0]>[0];
+    async function spawnNextOccurrence(
+      tx: DbTx,
+      userId: string,
+      sourceRow: typeof tasks.$inferSelect,
+    ): Promise<typeof tasks.$inferSelect | null> {
+      const rule = sourceRow.recurrenceRule as RecurrenceRule | null;
+      if (!rule || sourceRow.parentTaskId !== null) return null;
+
+      const baseDate = sourceRow.dueDate && sourceRow.dueDate >= today ? sourceRow.dueDate : today;
+      const nextDueDate = computeNextDueDate(baseDate, rule, sourceRow.recurrenceInterval);
+
+      const [spawned] = await tx
+        .insert(tasks)
+        .values({
+          userId,
+          title: sourceRow.title,
+          description: sourceRow.description,
+          parentTaskId: null,
+          projectId: sourceRow.projectId,
+          sectionId: sourceRow.sectionId,
+          dueDate: nextDueDate,
+          recurrenceRule: rule,
+          recurrenceInterval: sourceRow.recurrenceInterval,
+          priority: sourceRow.priority,
+          isCompleted: false,
+          completedAt: null,
+          position: sourceRow.position,
+        })
+        .returning();
+
+      if (!spawned) return null;
+
+      const existingSubs = await tx
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.userId, userId), eq(tasks.parentTaskId, sourceRow.id)))
+        .orderBy(asc(tasks.position), asc(tasks.createdAt));
+
+      if (existingSubs.length > 0) {
+        await tx.insert(tasks).values(
+          existingSubs.map((sub) => ({
+            userId,
+            parentTaskId: spawned.id,
+            projectId: sourceRow.projectId,
+            sectionId: sourceRow.sectionId,
+            title: sub.title,
+            description: sub.description,
+            dueDate: null,
+            recurrenceRule: null,
+            recurrenceInterval: 1,
+            priority: sub.priority,
+            isCompleted: false,
+            completedAt: null,
+            position: sub.position,
+          })),
+        );
+      }
+
+      return spawned;
+    }
+
     const txResult = await db.transaction(async (tx) => {
       const existingRows = await tx
         .select()
@@ -793,6 +900,8 @@ export function createTaskRoutes(db: SolvaDb) {
       }
 
       let affectedSubtaskIds: string[] = [];
+      let nextRecurringRow: typeof tasks.$inferSelect | null = null;
+
       if (existing.parentTaskId === null) {
         if (nextCompleted && parsed.data.cascadeSubtasks !== false) {
           const completedSubs = await tx
@@ -808,6 +917,17 @@ export function createTaskRoutes(db: SolvaDb) {
             .returning({ id: tasks.id });
           affectedSubtaskIds = completedSubs.map((s) => s.id);
         } else if (!nextCompleted) {
+          if (parsed.data.deleteSpawnedTaskId) {
+            await tx
+              .delete(tasks)
+              .where(
+                and(
+                  eq(tasks.id, parsed.data.deleteSpawnedTaskId),
+                  eq(tasks.userId, user.id),
+                ),
+              );
+          }
+
           if (parsed.data.restoreSubtaskIds !== undefined) {
             if (parsed.data.restoreSubtaskIds.length > 0) {
               const restoredSubs = await tx
@@ -838,6 +958,10 @@ export function createTaskRoutes(db: SolvaDb) {
             affectedSubtaskIds = reopenedSubs.map((s) => s.id);
           }
         }
+
+        if (!existing.isCompleted && nextCompleted && updated.recurrenceRule) {
+          nextRecurringRow = await spawnNextOccurrence(tx, user.id, updated);
+        }
       } else {
         if (nextCompleted) {
           const [remainingRow] = await tx
@@ -851,7 +975,7 @@ export function createTaskRoutes(db: SolvaDb) {
               ),
             );
           if (Number(remainingRow?.count ?? 0) === 0) {
-            await tx
+            const [autoCompletedParent] = await tx
               .update(tasks)
               .set({ isCompleted: true, completedAt: now, updatedAt: now })
               .where(
@@ -860,7 +984,11 @@ export function createTaskRoutes(db: SolvaDb) {
                   eq(tasks.userId, user.id),
                   eq(tasks.isCompleted, false),
                 ),
-              );
+              )
+              .returning();
+            if (autoCompletedParent?.recurrenceRule) {
+              nextRecurringRow = await spawnNextOccurrence(tx, user.id, autoCompletedParent);
+            }
           }
         } else {
           await tx
@@ -876,16 +1004,21 @@ export function createTaskRoutes(db: SolvaDb) {
         }
       }
 
-      return { updated, affectedSubtaskIds };
+      return { updated, affectedSubtaskIds, nextRecurringRow };
     });
 
     if (!txResult) {
       return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc.');
     }
 
+    const nextRecurringTask = txResult.nextRecurringRow
+      ? await enrichSingleTaskDto(db, user.id, txResult.nextRecurringRow, today)
+      : null;
+
     return c.json({
-      task: await enrichSingleTaskDto(db, user.id, txResult.updated),
+      task: await enrichSingleTaskDto(db, user.id, txResult.updated, today),
       affectedSubtaskIds: txResult.affectedSubtaskIds,
+      nextRecurringTask,
     } satisfies ToggleTaskResponseDto);
   });
 

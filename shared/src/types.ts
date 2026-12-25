@@ -79,6 +79,7 @@ export interface SectionDto {
 
 export type TaskPriority = 1 | 2 | 3 | 4;
 export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project';
+export type RecurrenceRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
 export interface TaskDto {
   id: string;
@@ -88,6 +89,8 @@ export interface TaskDto {
   title: string;
   description: string;
   dueDate: string | null;
+  recurrenceRule: RecurrenceRule | null;
+  recurrenceInterval: number;
   priority: TaskPriority;
   isCompleted: boolean;
   completedAt: string | null;
@@ -104,6 +107,7 @@ export interface TaskDto {
 export interface ToggleTaskResponseDto {
   task: TaskDto;
   affectedSubtaskIds: string[];
+  nextRecurringTask?: TaskDto | null;
 }
 
 export interface SearchResultDto {

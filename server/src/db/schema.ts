@@ -133,6 +133,8 @@ export const tasks = pgTable(
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
     dueDate: date('due_date', { mode: 'string' }),
+    recurrenceRule: text('recurrence_rule'),
+    recurrenceInterval: smallint('recurrence_interval').notNull().default(1),
     priority: smallint('priority').notNull().default(4),
     isCompleted: boolean('is_completed').notNull().default(false),
     completedAt: timestamp('completed_at', { withTimezone: true }),
@@ -143,6 +145,11 @@ export const tasks = pgTable(
   (table) => [
     check('chk_tasks_title_len', sql`char_length(trim(${table.title})) BETWEEN 1 AND 200`),
     check('chk_tasks_priority_range', sql`${table.priority} BETWEEN 1 AND 4`),
+    check(
+      'chk_tasks_recurrence_rule',
+      sql`${table.recurrenceRule} IS NULL OR ${table.recurrenceRule} IN ('daily', 'weekdays', 'weekly', 'monthly')`,
+    ),
+    check('chk_tasks_recurrence_interval', sql`${table.recurrenceInterval} BETWEEN 1 AND 30`),
     check(
       'chk_tasks_no_self_parent',
       sql`${table.parentTaskId} IS NULL OR ${table.parentTaskId} <> ${table.id}`,
