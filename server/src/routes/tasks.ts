@@ -2,10 +2,12 @@ import {
   PROJECT_COLORS,
   batchCreateTasksSchema,
   bulkDueDateSchema,
+  bulkTaskActionSchema,
   createTaskSchema,
   reorderTaskSchema,
   toggleTaskSchema,
   updateTaskSchema,
+  type BulkTaskActionResponseDto,
   type CompletedTasksResponseDto,
   type ProjectDto,
   type RecurrenceRule,
@@ -76,6 +78,80 @@ export function createTaskRoutes(db: SolvaDb) {
       return 'Nhãn không tồn tại hoặc không thuộc quyền sở hữu của bạn.';
     }
     return null;
+  }
+
+  type DbTx = Parameters<Parameters<SolvaDb['transaction']>[0]>[0];
+  async function spawnNextOccurrence(
+    tx: DbTx,
+    userId: string,
+    sourceRow: typeof tasks.$inferSelect,
+    today: string,
+  ): Promise<typeof tasks.$inferSelect | null> {
+    const rule = sourceRow.recurrenceRule as RecurrenceRule | null;
+    if (!rule || sourceRow.parentTaskId !== null) return null;
+
+    const baseDate = sourceRow.dueDate && sourceRow.dueDate >= today ? sourceRow.dueDate : today;
+    const nextDueDate = computeNextDueDate(baseDate, rule, sourceRow.recurrenceInterval);
+
+    const [spawned] = await tx
+      .insert(tasks)
+      .values({
+        userId,
+        title: sourceRow.title,
+        description: sourceRow.description,
+        parentTaskId: null,
+        projectId: sourceRow.projectId,
+        sectionId: sourceRow.sectionId,
+        dueDate: nextDueDate,
+        recurrenceRule: rule,
+        recurrenceInterval: sourceRow.recurrenceInterval,
+        priority: sourceRow.priority,
+        isCompleted: false,
+        completedAt: null,
+        position: sourceRow.position,
+      })
+      .returning();
+
+    if (!spawned) return null;
+
+    const existingSubs = await tx
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), eq(tasks.parentTaskId, sourceRow.id)))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt));
+
+    if (existingSubs.length > 0) {
+      await tx.insert(tasks).values(
+        existingSubs.map((sub) => ({
+          userId,
+          parentTaskId: spawned.id,
+          projectId: sourceRow.projectId,
+          sectionId: sourceRow.sectionId,
+          title: sub.title,
+          description: sub.description,
+          dueDate: null,
+          recurrenceRule: null,
+          recurrenceInterval: 1,
+          priority: sub.priority,
+          isCompleted: false,
+          completedAt: null,
+          position: sub.position,
+        })),
+      );
+    }
+
+    const sourceTags = await tx
+      .select({ tagId: taskTags.tagId })
+      .from(taskTags)
+      .where(eq(taskTags.taskId, sourceRow.id));
+    if (sourceTags.length > 0) {
+      await tx
+        .insert(taskTags)
+        .values(sourceTags.map((st) => ({ taskId: spawned.id, tagId: st.tagId })))
+        .onConflictDoNothing();
+    }
+
+    return spawned;
   }
 
   app.get('/tasks', async (c) => {
@@ -229,6 +305,176 @@ export function createTaskRoutes(db: SolvaDb) {
     }
 
     return c.json({ tasks: await enrichTaskDtos(db, user.id, rows, today) });
+  });
+
+  app.post('/tasks/bulk-action', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = bulkTaskActionSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Dữ liệu thao tác hàng loạt không hợp lệ.',
+      );
+    }
+
+    const data = parsed.data;
+    const uniqueIds = [...new Set(data.taskIds)];
+
+    const ownedTasks = await db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.userId, user.id), inArray(tasks.id, uniqueIds)));
+
+    if (ownedTasks.length === 0) {
+      return jsonError(c, 404, 'NOT_FOUND', 'Không tìm thấy công việc nào hợp lệ.');
+    }
+
+    const ownedIds = ownedTasks.map((t) => t.id);
+
+    if (data.action === 'move_project') {
+      const ownerErr = await assertProjectAndSectionOwnership(
+        user.id,
+        data.projectId,
+        data.sectionId ?? null,
+      );
+      if (ownerErr) {
+        return jsonError(c, 404, 'NOT_FOUND', ownerErr);
+      }
+    }
+
+    if (data.action === 'add_tags' || data.action === 'remove_tags') {
+      const tagErr = await assertTagOwnership(user.id, data.tagIds);
+      if (tagErr) {
+        return jsonError(c, 404, 'NOT_FOUND', tagErr);
+      }
+    }
+
+    const today = data.action === 'complete' ? (data.today ?? getLocalIsoDate()) : getLocalIsoDate();
+
+    const result = await db.transaction(async (tx): Promise<BulkTaskActionResponseDto> => {
+      const now = new Date();
+
+      if (data.action === 'complete') {
+        const updated = await tx
+          .update(tasks)
+          .set({ isCompleted: true, completedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              inArray(tasks.id, ownedIds),
+              eq(tasks.isCompleted, false),
+            ),
+          )
+          .returning();
+
+        const parentIds = updated.filter((row) => row.parentTaskId === null).map((row) => row.id);
+        if (parentIds.length > 0) {
+          await tx
+            .update(tasks)
+            .set({ isCompleted: true, completedAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(tasks.userId, user.id),
+                inArray(tasks.parentTaskId, parentIds),
+                eq(tasks.isCompleted, false),
+              ),
+            );
+        }
+
+        let spawnedRecurringCount = 0;
+        for (const row of updated) {
+          if (row.parentTaskId === null && row.recurrenceRule) {
+            const spawned = await spawnNextOccurrence(tx, user.id, row, today);
+            if (spawned) spawnedRecurringCount += 1;
+          }
+        }
+
+        return {
+          action: 'complete',
+          affectedCount: updated.length,
+          spawnedRecurringCount,
+        };
+      }
+
+      if (data.action === 'reopen') {
+        const updated = await tx
+          .update(tasks)
+          .set({ isCompleted: false, completedAt: null, updatedAt: now })
+          .where(
+            and(
+              eq(tasks.userId, user.id),
+              inArray(tasks.id, ownedIds),
+              eq(tasks.isCompleted, true),
+            ),
+          )
+          .returning({ id: tasks.id });
+        return { action: 'reopen', affectedCount: updated.length };
+      }
+
+      if (data.action === 'set_due_date') {
+        const updated = await tx
+          .update(tasks)
+          .set({ dueDate: data.dueDate, updatedAt: now })
+          .where(and(eq(tasks.userId, user.id), inArray(tasks.id, ownedIds)))
+          .returning({ id: tasks.id });
+        return { action: 'set_due_date', affectedCount: updated.length };
+      }
+
+      if (data.action === 'set_priority') {
+        const updated = await tx
+          .update(tasks)
+          .set({ priority: data.priority, updatedAt: now })
+          .where(and(eq(tasks.userId, user.id), inArray(tasks.id, ownedIds)))
+          .returning({ id: tasks.id });
+        return { action: 'set_priority', affectedCount: updated.length };
+      }
+
+      if (data.action === 'move_project') {
+        const resolvedSectionId = data.sectionId ?? null;
+        const updated = await tx
+          .update(tasks)
+          .set({ projectId: data.projectId, sectionId: resolvedSectionId, updatedAt: now })
+          .where(and(eq(tasks.userId, user.id), inArray(tasks.id, ownedIds)))
+          .returning({ id: tasks.id });
+
+        await tx
+          .update(tasks)
+          .set({ projectId: data.projectId, sectionId: resolvedSectionId, updatedAt: now })
+          .where(and(eq(tasks.userId, user.id), inArray(tasks.parentTaskId, ownedIds)));
+
+        return { action: 'move_project', affectedCount: updated.length };
+      }
+
+      if (data.action === 'add_tags') {
+        const uniqueTagIds = [...new Set(data.tagIds)];
+        const values = ownedIds.flatMap((taskId) =>
+          uniqueTagIds.map((tagId) => ({ taskId, tagId })),
+        );
+        if (values.length > 0) {
+          await tx.insert(taskTags).values(values).onConflictDoNothing();
+        }
+        return { action: 'add_tags', affectedCount: ownedIds.length };
+      }
+
+      if (data.action === 'remove_tags') {
+        const uniqueTagIds = [...new Set(data.tagIds)];
+        await tx
+          .delete(taskTags)
+          .where(and(inArray(taskTags.taskId, ownedIds), inArray(taskTags.tagId, uniqueTagIds)));
+        return { action: 'remove_tags', affectedCount: ownedIds.length };
+      }
+
+      const deleted = await tx
+        .delete(tasks)
+        .where(and(eq(tasks.userId, user.id), inArray(tasks.id, ownedIds)))
+        .returning({ id: tasks.id });
+      return { action: 'delete', affectedCount: deleted.length };
+    });
+
+    return c.json(result);
   });
 
   app.get('/tasks/:id/subtasks', async (c) => {
@@ -899,79 +1145,6 @@ export function createTaskRoutes(db: SolvaDb) {
 
     const today = parsed.data.today ?? getLocalIsoDate();
 
-    type DbTx = Parameters<Parameters<SolvaDb['transaction']>[0]>[0];
-    async function spawnNextOccurrence(
-      tx: DbTx,
-      userId: string,
-      sourceRow: typeof tasks.$inferSelect,
-    ): Promise<typeof tasks.$inferSelect | null> {
-      const rule = sourceRow.recurrenceRule as RecurrenceRule | null;
-      if (!rule || sourceRow.parentTaskId !== null) return null;
-
-      const baseDate = sourceRow.dueDate && sourceRow.dueDate >= today ? sourceRow.dueDate : today;
-      const nextDueDate = computeNextDueDate(baseDate, rule, sourceRow.recurrenceInterval);
-
-      const [spawned] = await tx
-        .insert(tasks)
-        .values({
-          userId,
-          title: sourceRow.title,
-          description: sourceRow.description,
-          parentTaskId: null,
-          projectId: sourceRow.projectId,
-          sectionId: sourceRow.sectionId,
-          dueDate: nextDueDate,
-          recurrenceRule: rule,
-          recurrenceInterval: sourceRow.recurrenceInterval,
-          priority: sourceRow.priority,
-          isCompleted: false,
-          completedAt: null,
-          position: sourceRow.position,
-        })
-        .returning();
-
-      if (!spawned) return null;
-
-      const existingSubs = await tx
-        .select()
-        .from(tasks)
-        .where(and(eq(tasks.userId, userId), eq(tasks.parentTaskId, sourceRow.id)))
-        .orderBy(asc(tasks.position), asc(tasks.createdAt));
-
-      if (existingSubs.length > 0) {
-        await tx.insert(tasks).values(
-          existingSubs.map((sub) => ({
-            userId,
-            parentTaskId: spawned.id,
-            projectId: sourceRow.projectId,
-            sectionId: sourceRow.sectionId,
-            title: sub.title,
-            description: sub.description,
-            dueDate: null,
-            recurrenceRule: null,
-            recurrenceInterval: 1,
-            priority: sub.priority,
-            isCompleted: false,
-            completedAt: null,
-            position: sub.position,
-          })),
-        );
-      }
-
-      const sourceTags = await tx
-        .select({ tagId: taskTags.tagId })
-        .from(taskTags)
-        .where(eq(taskTags.taskId, sourceRow.id));
-      if (sourceTags.length > 0) {
-        await tx
-          .insert(taskTags)
-          .values(sourceTags.map((st) => ({ taskId: spawned.id, tagId: st.tagId })))
-          .onConflictDoNothing();
-      }
-
-      return spawned;
-    }
-
     const txResult = await db.transaction(async (tx) => {
       const existingRows = await tx
         .select()
@@ -1064,7 +1237,7 @@ export function createTaskRoutes(db: SolvaDb) {
         }
 
         if (!existing.isCompleted && nextCompleted && updated.recurrenceRule) {
-          nextRecurringRow = await spawnNextOccurrence(tx, user.id, updated);
+          nextRecurringRow = await spawnNextOccurrence(tx, user.id, updated, today);
         }
       } else {
         if (nextCompleted) {
@@ -1091,7 +1264,7 @@ export function createTaskRoutes(db: SolvaDb) {
               )
               .returning();
             if (autoCompletedParent?.recurrenceRule) {
-              nextRecurringRow = await spawnNextOccurrence(tx, user.id, autoCompletedParent);
+              nextRecurringRow = await spawnNextOccurrence(tx, user.id, autoCompletedParent, today);
             }
           }
         } else {

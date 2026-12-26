@@ -274,6 +274,61 @@ export const bulkDueDateSchema = z.object({
     .max(200, 'Chỉ có thể cập nhật tối đa 200 công việc mỗi lượt.'),
 });
 
+export const bulkTaskIdsSchema = z
+  .array(uuidRefSchema('công việc'))
+  .min(1, 'Vui lòng chọn ít nhất 1 công việc.')
+  .max(100, 'Chỉ có thể thao tác tối đa 100 công việc mỗi lượt.');
+
+export const bulkTaskActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('complete'),
+    taskIds: bulkTaskIdsSchema,
+    today: dateStringSchema.optional(),
+  }),
+  z.object({
+    action: z.literal('reopen'),
+    taskIds: bulkTaskIdsSchema,
+  }),
+  z.object({
+    action: z.literal('set_due_date'),
+    taskIds: bulkTaskIdsSchema,
+    dueDate: dateStringSchema.nullable(),
+  }),
+  z.object({
+    action: z.literal('set_priority'),
+    taskIds: bulkTaskIdsSchema,
+    priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)], {
+      message: 'Mức độ ưu tiên không hợp lệ.',
+    }),
+  }),
+  z.object({
+    action: z.literal('move_project'),
+    taskIds: bulkTaskIdsSchema,
+    projectId: uuidRefSchema('dự án').nullable(),
+    sectionId: uuidRefSchema('phân mục').nullable().optional(),
+  }),
+  z.object({
+    action: z.literal('add_tags'),
+    taskIds: bulkTaskIdsSchema,
+    tagIds: z
+      .array(uuidRefSchema('nhãn'))
+      .min(1, 'Vui lòng chọn ít nhất 1 nhãn.')
+      .max(10, 'Mỗi công việc tối đa 10 nhãn.'),
+  }),
+  z.object({
+    action: z.literal('remove_tags'),
+    taskIds: bulkTaskIdsSchema,
+    tagIds: z
+      .array(uuidRefSchema('nhãn'))
+      .min(1, 'Vui lòng chọn ít nhất 1 nhãn.')
+      .max(10, 'Mỗi công việc tối đa 10 nhãn.'),
+  }),
+  z.object({
+    action: z.literal('delete'),
+    taskIds: bulkTaskIdsSchema,
+  }),
+]);
+
 export const upgradePlanSchema = z.object({
   plan: z.enum(['free', 'pro', 'max'], { message: 'Gói dịch vụ không hợp lệ.' }),
 });

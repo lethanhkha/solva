@@ -122,6 +122,22 @@ export interface ToggleTaskResponseDto {
   nextRecurringTask?: TaskDto | null;
 }
 
+export type BulkTaskActionType =
+  | 'complete'
+  | 'reopen'
+  | 'set_due_date'
+  | 'set_priority'
+  | 'move_project'
+  | 'add_tags'
+  | 'remove_tags'
+  | 'delete';
+
+export interface BulkTaskActionResponseDto {
+  action: BulkTaskActionType;
+  affectedCount: number;
+  spawnedRecurringCount?: number;
+}
+
 export interface SearchResultDto {
   projects: ProjectDto[];
   tasks: TaskDto[];
