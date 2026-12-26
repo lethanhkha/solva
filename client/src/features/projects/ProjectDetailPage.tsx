@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Archive,
   ArchiveRestore,
+  CheckSquare,
   ChevronRight,
   FolderOpen,
   MoreHorizontal,
@@ -22,8 +23,10 @@ import { Modal } from '../../components/ui/Modal.js';
 import { ProjectPageSkeleton } from '../../components/ui/Skeleton.js';
 import { ApiClientError } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
+import { BulkActionBar } from '../tasks/BulkActionBar.js';
 import { InlineQuickAdd } from '../tasks/InlineQuickAdd.js';
 import { TaskItem } from '../tasks/TaskItem.js';
+import { useTaskSelection } from '../tasks/useTaskSelection.js';
 import { useTaskMutations, useTasks } from '../tasks/useTasks.js';
 import { DeleteProjectModal } from './DeleteProjectModal.js';
 import { ProjectIconView } from './ProjectIconView.js';
@@ -118,6 +121,24 @@ export function ProjectDetailPage() {
     return map;
   }, [sections, pendingTasks]);
 
+  const orderedTasks = useMemo<TaskDto[]>(
+    () => [
+      ...unsectionedTasks,
+      ...sections.flatMap((s) => tasksBySection.get(s.id) ?? []),
+      ...(showCompleted ? completedTasks : []),
+    ],
+    [unsectionedTasks, sections, tasksBySection, showCompleted, completedTasks],
+  );
+
+  const orderedTaskIds = useMemo(() => orderedTasks.map((t) => t.id), [orderedTasks]);
+  const { selectionMode, selectedIds, toggleSelect, selectAll, clearSelection, toggleSelectionMode } =
+    useTaskSelection(orderedTaskIds, `${projectId ?? ''}:${priorityFilter}`);
+
+  const selectedTasks = useMemo(
+    () => orderedTasks.filter((t) => selectedIds.has(t.id)),
+    [orderedTasks, selectedIds],
+  );
+
   const handleToggleArchive = async () => {
     if (!project) return;
     try {
@@ -168,7 +189,7 @@ export function ProjectDetailPage() {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || priorityFilter !== 'all') return;
+    if (!over || active.id === over.id || priorityFilter !== 'all' || selectionMode) return;
 
     const activeTask = pendingTasks.find((t) => t.id === active.id);
     const overTask = pendingTasks.find((t) => t.id === over.id);
@@ -294,6 +315,23 @@ export function ProjectDetailPage() {
                   );
                 })}
               </div>
+
+              {orderedTasks.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectionMode ? 'secondary' : 'ghost'}
+                  aria-pressed={selectionMode}
+                  onClick={toggleSelectionMode}
+                  className={cn(
+                    selectionMode &&
+                      'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]',
+                  )}
+                >
+                  <CheckSquare className="h-3.5 w-3.5" />
+                  {selectionMode ? 'Hủy chọn' : 'Chọn nhiều'}
+                </Button>
+              )}
 
               <div ref={projectMenuRef} className="relative">
                 <Button
@@ -472,7 +510,10 @@ export function ProjectDetailPage() {
                       }
                       onSelect={setSelectedTask}
                       onDelete={deleteTaskWithUndo}
-                      sortable={priorityFilter === 'all'}
+                      sortable={priorityFilter === 'all' && !selectionMode}
+                      selectionMode={selectionMode}
+                      isSelected={selectedIds.has(task.id)}
+                      onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                       allowSubtasks
                     />
                   ))}
@@ -540,7 +581,10 @@ export function ProjectDetailPage() {
                             }
                             onSelect={setSelectedTask}
                             onDelete={deleteTaskWithUndo}
-                            sortable={priorityFilter === 'all'}
+                            sortable={priorityFilter === 'all' && !selectionMode}
+                            selectionMode={selectionMode}
+                            isSelected={selectedIds.has(task.id)}
+                            onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                             allowSubtasks
                           />
                         ))}
@@ -652,6 +696,9 @@ export function ProjectDetailPage() {
                         }
                         onSelect={setSelectedTask}
                         onDelete={deleteTaskWithUndo}
+                        selectionMode={selectionMode}
+                        isSelected={selectedIds.has(task.id)}
+                        onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                         allowSubtasks
                       />
                     ))}
@@ -663,6 +710,14 @@ export function ProjectDetailPage() {
         )}
         </LayoutGroup>
       </div>
+
+      <BulkActionBar
+        selectedTasks={selectedTasks}
+        totalCount={orderedTasks.length}
+        isCompletedView={false}
+        onSelectAll={selectAll}
+        onClearSelection={clearSelection}
+      />
 
       <ProjectModal
         open={Boolean(editingProject)}

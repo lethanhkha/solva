@@ -3,6 +3,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { formatRecurrenceLabel, type ProjectDto, type TaskDto } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Check,
   ChevronRight,
   GripVertical,
   ListChecks,
@@ -11,7 +12,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
 import { SubtaskList } from './SubtaskList.js';
@@ -24,6 +25,9 @@ interface TaskItemProps {
   onDelete?: (task: TaskDto) => void;
   sortable?: boolean;
   allowSubtasks?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (task: TaskDto, event: ReactMouseEvent) => void;
 }
 
 const PRIORITY_BORDER: Record<number, string> = {
@@ -47,10 +51,13 @@ export function TaskItem({
   onDelete,
   sortable = false,
   allowSubtasks = false,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
 }: TaskItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
-    disabled: !sortable,
+    disabled: !sortable || selectionMode,
   });
 
   const [completing, setCompleting] = useState(false);
@@ -97,6 +104,18 @@ export function TaskItem({
     }, 340);
   };
 
+  const handleTitleClick = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (
+      (selectionMode && onToggleSelect) ||
+      (onToggleSelect && (e.shiftKey || e.metaKey || e.ctrlKey))
+    ) {
+      e.preventDefault();
+      onToggleSelect(task, e);
+      return;
+    }
+    onSelect(task);
+  };
+
   const canHaveSubtasks = allowSubtasks && !task.parentTaskId;
   const hasSubtasks = task.subtaskCount > 0;
   const allSubtasksDone = hasSubtasks && task.completedSubtaskCount === task.subtaskCount;
@@ -117,12 +136,34 @@ export function TaskItem({
       }}
       className={cn(
         'group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors hover:border-[var(--border-strong)]',
+        isSelected &&
+          'border-[var(--accent-primary)] bg-[var(--accent-soft)]/40 hover:border-[var(--accent-primary)]',
         isDragging && 'z-20 opacity-85 shadow-[var(--shadow-float)]',
       )}
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          {sortable && (
+          {selectionMode && (
+            <button
+              type="button"
+              aria-label={isSelected ? `Bỏ chọn ${task.title}` : `Chọn ${task.title}`}
+              aria-pressed={isSelected}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect?.(task, e);
+              }}
+              className={cn(
+                'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors cursor-pointer',
+                isSelected
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-transparent hover:border-[var(--accent-primary)]',
+              )}
+            >
+              {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
+            </button>
+          )}
+
+          {sortable && !selectionMode && (
             <button
               type="button"
               aria-label="Kéo để sắp xếp"
@@ -196,7 +237,7 @@ export function TaskItem({
 
         <button
           type="button"
-          onClick={() => onSelect(task)}
+          onClick={handleTitleClick}
           className="min-w-0 flex-1 text-left cursor-pointer"
         >
           <span className="relative inline-block max-w-full align-top">

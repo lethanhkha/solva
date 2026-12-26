@@ -1,4 +1,5 @@
 import type {
+  BulkTaskActionResponseDto,
   CompletedTasksResponseDto,
   ProjectDto,
   RecurrenceRule,
@@ -21,7 +22,20 @@ import { apiRequest, getErrorMessage } from '../../lib/apiClient.js';
 import { getTodayIsoDate } from '../../lib/dateUtils.js';
 import { queryKeys } from '../../lib/queryKeys.js';
 
-const pendingDeletes = new Map<string, { timer: number; flush: () => void }>();
+const pendingDeletes = new Map<
+  string,
+  { timer: number; flush: () => void; taskIds?: string[] }
+>();
+
+export type BulkTaskActionPayload =
+  | { action: 'complete'; taskIds: string[]; today?: string }
+  | { action: 'reopen'; taskIds: string[] }
+  | { action: 'set_due_date'; taskIds: string[]; dueDate: string | null }
+  | { action: 'set_priority'; taskIds: string[]; priority: TaskPriority }
+  | { action: 'move_project'; taskIds: string[]; projectId: string | null; sectionId?: string | null }
+  | { action: 'add_tags'; taskIds: string[]; tagIds: string[] }
+  | { action: 'remove_tags'; taskIds: string[]; tagIds: string[] }
+  | { action: 'delete'; taskIds: string[] };
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -164,6 +178,20 @@ export function useTaskMutations() {
       apiRequest<{ ok: boolean }>(`/tasks/${id}`, {
         method: 'DELETE',
       }),
+    onSuccess: invalidateAll,
+  });
+
+  const bulkAction = useMutation({
+    mutationFn: (payload: BulkTaskActionPayload) => {
+      const body =
+        payload.action === 'complete'
+          ? { ...payload, today: payload.today ?? getTodayIsoDate() }
+          : payload;
+      return apiRequest<BulkTaskActionResponseDto>('/tasks/bulk-action', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
     onSuccess: invalidateAll,
   });
 
@@ -652,7 +680,7 @@ export function useTaskMutations() {
       };
 
       const timer = window.setTimeout(commitDelete, 5000);
-      pendingDeletes.set(task.id, { timer, flush: flushOnUnload });
+      pendingDeletes.set(task.id, { timer, flush: flushOnUnload, taskIds: [task.id] });
 
       const deleteMsg =
         !task.parentTaskId && task.subtaskCount > 0
@@ -676,11 +704,185 @@ export function useTaskMutations() {
     [queryClient, showToast],
   );
 
+  const bulkDeleteWithUndo = useCallback(
+    (tasksToDelete: TaskDto[]) => {
+      if (tasksToDelete.length === 0) return;
+      const uniqueTasks = Array.from(
+        new Map(tasksToDelete.map((t) => [t.id, t] as const)).values(),
+      );
+      if (uniqueTasks.length === 0) return;
+
+      const ids = uniqueTasks.map((t) => t.id);
+      const idSet = new Set(ids);
+
+      for (const [key, entry] of Array.from(pendingDeletes.entries())) {
+        if (idSet.has(key) || entry.taskIds?.some((id) => idSet.has(id))) {
+          window.clearTimeout(entry.timer);
+          pendingDeletes.delete(key);
+        }
+      }
+
+      const previousTaskQueries = queryClient.getQueriesData<TaskQueryCacheValue>({
+        queryKey: ['tasks'],
+      });
+      const previousProjectQueries = queryClient.getQueriesData<ProjectDto[]>({
+        queryKey: ['projects'],
+      });
+
+      const parentSubtaskDelta = new Map<string, number>();
+      const parentCompletedDelta = new Map<string, number>();
+      const projectTotalDelta = new Map<string, number>();
+      const projectCompletedDelta = new Map<string, number>();
+
+      for (const task of uniqueTasks) {
+        if (task.parentTaskId) {
+          parentSubtaskDelta.set(
+            task.parentTaskId,
+            (parentSubtaskDelta.get(task.parentTaskId) ?? 0) + 1,
+          );
+          if (task.isCompleted) {
+            parentCompletedDelta.set(
+              task.parentTaskId,
+              (parentCompletedDelta.get(task.parentTaskId) ?? 0) + 1,
+            );
+          }
+        } else if (task.projectId) {
+          projectTotalDelta.set(
+            task.projectId,
+            (projectTotalDelta.get(task.projectId) ?? 0) + 1,
+          );
+          if (task.isCompleted) {
+            projectCompletedDelta.set(
+              task.projectId,
+              (projectCompletedDelta.get(task.projectId) ?? 0) + 1,
+            );
+          }
+        }
+      }
+
+      const applyParentDeltas = (t: TaskDto): TaskDto => {
+        const subtaskDelta = parentSubtaskDelta.get(t.id);
+        if (!subtaskDelta) return t;
+        return {
+          ...t,
+          subtaskCount: Math.max(0, t.subtaskCount - subtaskDelta),
+          completedSubtaskCount: Math.max(
+            0,
+            t.completedSubtaskCount - (parentCompletedDelta.get(t.id) ?? 0),
+          ),
+        };
+      };
+
+      for (const [key, data] of previousTaskQueries) {
+        if (isCompletedInfiniteData(data)) {
+          queryClient.setQueryData<InfiniteData<CompletedTasksResponseDto>>(key, {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              tasks: page.tasks.filter((t) => !idSet.has(t.id)).map(applyParentDeltas),
+            })),
+          });
+          continue;
+        }
+        if (!Array.isArray(data)) {
+          if (isTaskDto(data) && key[1] === 'detail') {
+            queryClient.setQueryData<TaskDto>(key, applyParentDeltas(data));
+          }
+          continue;
+        }
+        queryClient.setQueryData<TaskDto[]>(
+          key,
+          data.filter((t) => !idSet.has(t.id)).map(applyParentDeltas),
+        );
+      }
+
+      for (const [key, projs] of previousProjectQueries) {
+        if (!projs) continue;
+        queryClient.setQueryData<ProjectDto[]>(
+          key,
+          projs.map((p) => {
+            const totalDelta = projectTotalDelta.get(p.id);
+            if (!totalDelta) return p;
+            return {
+              ...p,
+              totalTasks: Math.max(0, p.totalTasks - totalDelta),
+              completedTasks: Math.max(
+                0,
+                p.completedTasks - (projectCompletedDelta.get(p.id) ?? 0),
+              ),
+            };
+          }),
+        );
+      }
+
+      const restoreSnapshot = () => {
+        for (const [key, data] of previousTaskQueries) {
+          queryClient.setQueryData(key, data);
+        }
+        for (const [key, data] of previousProjectQueries) {
+          queryClient.setQueryData(key, data);
+        }
+      };
+
+      const pendingKey = `bulk:${Date.now()}:${ids[0]}`;
+
+      const commitDelete = async () => {
+        pendingDeletes.delete(pendingKey);
+        try {
+          await apiRequest<BulkTaskActionResponseDto>('/tasks/bulk-action', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete', taskIds: ids }),
+          });
+          invalidateAll();
+        } catch (err) {
+          restoreSnapshot();
+          showToast({
+            message: getErrorMessage(
+              err,
+              'Không thể xóa các công việc đã chọn. Đã khôi phục.',
+            ),
+            variant: 'error',
+          });
+        }
+      };
+
+      const flushOnUnload = () => {
+        fetch('/api/v1/tasks/bulk-action', {
+          method: 'POST',
+          credentials: 'include',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete', taskIds: ids }),
+        }).catch(() => {});
+      };
+
+      const timer = window.setTimeout(commitDelete, 5000);
+      pendingDeletes.set(pendingKey, { timer, flush: flushOnUnload, taskIds: ids });
+
+      showToast({
+        message: `Đã xóa ${ids.length} công việc`,
+        actionLabel: 'Hoàn tác',
+        onAction: () => {
+          const entry = pendingDeletes.get(pendingKey);
+          if (entry) {
+            window.clearTimeout(entry.timer);
+            pendingDeletes.delete(pendingKey);
+          }
+          restoreSnapshot();
+        },
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queryClient, showToast],
+  );
+
   return {
     createTask,
     updateTask,
     deleteTask,
     deleteTaskWithUndo,
+    bulkAction,
+    bulkDeleteWithUndo,
     toggleTask,
     rescheduleOverdue,
     reorderTask,

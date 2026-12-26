@@ -1,6 +1,6 @@
 import type { TaskDto, TaskPriority } from '@solva/shared';
 import { motion } from 'motion/react';
-import { AlertCircle, Pencil, Plus, Tag } from 'lucide-react';
+import { AlertCircle, CheckSquare, Pencil, Plus, Tag } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/AppShell.js';
@@ -9,7 +9,9 @@ import { Button } from '../../components/ui/Button.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
 import { cn } from '../../lib/cn.js';
 import { useProjects } from '../projects/useProjects.js';
+import { BulkActionBar } from '../tasks/BulkActionBar.js';
 import { TaskItem } from '../tasks/TaskItem.js';
+import { useTaskSelection } from '../tasks/useTaskSelection.js';
 import { useTaskMutations, useTasks } from '../tasks/useTasks.js';
 import { TagModal } from './TagModal.js';
 import { useTags } from './useTags.js';
@@ -40,6 +42,16 @@ export function TagViewPage() {
     if (priorityFilter === 'all') return tasks;
     return tasks.filter((t) => t.priority === priorityFilter);
   }, [tasks, priorityFilter]);
+
+  const orderedTasks = filteredTasks;
+  const orderedTaskIds = useMemo(() => orderedTasks.map((t) => t.id), [orderedTasks]);
+  const { selectionMode, selectedIds, toggleSelect, selectAll, clearSelection, toggleSelectionMode } =
+    useTaskSelection(orderedTaskIds, `${tagId ?? ''}:${priorityFilter}`);
+
+  const selectedTasks = useMemo(
+    () => orderedTasks.filter((t) => selectedIds.has(t.id)),
+    [orderedTasks, selectedIds],
+  );
 
   const handleToggle = (task: TaskDto) => {
     toggleTask.mutate({ id: task.id, isCompleted: !task.isCompleted, title: task.title });
@@ -102,6 +114,23 @@ export function TagViewPage() {
                 );
               })}
             </div>
+
+            {orderedTasks.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant={selectionMode ? 'secondary' : 'ghost'}
+                aria-pressed={selectionMode}
+                onClick={toggleSelectionMode}
+                className={cn(
+                  selectionMode &&
+                    'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]',
+                )}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                {selectionMode ? 'Hủy chọn' : 'Chọn nhiều'}
+              </Button>
+            )}
 
             {tag && (
               <Button
@@ -167,12 +196,23 @@ export function TagViewPage() {
                 onToggle={handleToggle}
                 onSelect={setSelectedTask}
                 onDelete={deleteTaskWithUndo}
+                selectionMode={selectionMode}
+                isSelected={selectedIds.has(task.id)}
+                onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                 allowSubtasks
               />
             ))}
           </div>
         )}
       </div>
+
+      <BulkActionBar
+        selectedTasks={selectedTasks}
+        totalCount={orderedTasks.length}
+        isCompletedView={false}
+        onSelectAll={selectAll}
+        onClearSelection={clearSelection}
+      />
 
       <TagModal
         open={editModalOpen}

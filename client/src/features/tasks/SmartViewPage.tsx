@@ -2,7 +2,15 @@ import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { TaskDto, TaskPriority, TaskViewType } from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { AlertCircle, CalendarCheck, CalendarClock, CheckCircle2, Inbox, Plus } from 'lucide-react';
+import {
+  AlertCircle,
+  CalendarCheck,
+  CalendarClock,
+  CheckCircle2,
+  CheckSquare,
+  Inbox,
+  Plus,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -13,8 +21,10 @@ import { formatTodayHeading, formatUpcomingDateHeading, getTodayIsoDate } from '
 import { useProjects } from '../projects/useProjects.js';
 import { useTags } from '../tags/useTags.js';
 import { InlineQuickAdd } from './InlineQuickAdd.js';
+import { BulkActionBar } from './BulkActionBar.js';
 import { TaskItem } from './TaskItem.js';
 import { useCompletedTasks, useTaskMutations, useTasks } from './useTasks.js';
+import { useTaskSelection } from './useTaskSelection.js';
 
 interface SmartViewPageProps {
   view: Exclude<TaskViewType, 'project' | 'tag'>;
@@ -109,6 +119,21 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
     return Array.from(groups.entries());
   }, [view, filteredTasks]);
 
+  const orderedTasks = useMemo<TaskDto[]>(() => {
+    if (view === 'today') return [...overdueTasks, ...todayTasks];
+    if (view === 'upcoming') return upcomingGroups.flatMap(([, groupTasks]) => groupTasks);
+    return todayTasks;
+  }, [view, overdueTasks, todayTasks, upcomingGroups]);
+
+  const orderedTaskIds = useMemo(() => orderedTasks.map((t) => t.id), [orderedTasks]);
+  const { selectionMode, selectedIds, toggleSelect, selectAll, clearSelection, toggleSelectionMode } =
+    useTaskSelection(orderedTaskIds, `${view}:${priorityFilter}:${tagFilter}`);
+
+  const selectedTasks = useMemo(
+    () => orderedTasks.filter((t) => selectedIds.has(t.id)),
+    [orderedTasks, selectedIds],
+  );
+
   const handleToggle = (task: TaskDto) => {
     toggleTask.mutate({ id: task.id, isCompleted: !task.isCompleted, title: task.title });
   };
@@ -119,7 +144,14 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || view !== 'inbox' || priorityFilter !== 'all') return;
+    if (
+      !over ||
+      active.id === over.id ||
+      view !== 'inbox' ||
+      priorityFilter !== 'all' ||
+      selectionMode
+    )
+      return;
 
     const oldIdx = todayTasks.findIndex((t) => t.id === active.id);
     const newIdx = todayTasks.findIndex((t) => t.id === over.id);
@@ -164,6 +196,23 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {orderedTasks.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant={selectionMode ? 'secondary' : 'ghost'}
+                aria-pressed={selectionMode}
+                onClick={toggleSelectionMode}
+                className={cn(
+                  selectionMode &&
+                    'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]',
+                )}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                {selectionMode ? 'Hủy chọn' : 'Chọn nhiều'}
+              </Button>
+            )}
+
             {view !== 'completed' && tags.length > 0 && (
               <select
                 aria-label="Lọc theo nhãn"
@@ -324,6 +373,9 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                         onToggle={handleToggle}
                         onSelect={setSelectedTask}
                         onDelete={handleDelete}
+                        selectionMode={selectionMode}
+                        isSelected={selectedIds.has(task.id)}
+                        onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                         allowSubtasks
                       />
                     ))}
@@ -347,6 +399,9 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                         onToggle={handleToggle}
                         onSelect={setSelectedTask}
                         onDelete={handleDelete}
+                        selectionMode={selectionMode}
+                        isSelected={selectedIds.has(task.id)}
+                        onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                         allowSubtasks
                       />
                     ))}
@@ -368,7 +423,10 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                     onToggle={handleToggle}
                     onSelect={setSelectedTask}
                     onDelete={handleDelete}
-                    sortable={priorityFilter === 'all'}
+                    sortable={priorityFilter === 'all' && !selectionMode}
+                    selectionMode={selectionMode}
+                    isSelected={selectedIds.has(task.id)}
+                    onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                     allowSubtasks
                   />
                 ))}
@@ -394,6 +452,9 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                       onToggle={handleToggle}
                       onSelect={setSelectedTask}
                       onDelete={handleDelete}
+                      selectionMode={selectionMode}
+                      isSelected={selectedIds.has(task.id)}
+                      onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                       allowSubtasks
                     />
                   ))}
@@ -414,6 +475,9 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
                   onToggle={handleToggle}
                   onSelect={setSelectedTask}
                   onDelete={handleDelete}
+                  selectionMode={selectionMode}
+                  isSelected={selectedIds.has(task.id)}
+                  onToggleSelect={(t, e) => toggleSelect(t.id, e.shiftKey)}
                 />
               ))}
             </div>
@@ -440,6 +504,14 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
           />
         )}
       </div>
+
+      <BulkActionBar
+        selectedTasks={selectedTasks}
+        totalCount={orderedTasks.length}
+        isCompletedView={view === 'completed'}
+        onSelectAll={selectAll}
+        onClearSelection={clearSelection}
+      />
     </AppShell>
   );
 }
