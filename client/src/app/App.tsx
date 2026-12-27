@@ -9,6 +9,7 @@ import { ProtectedRoute } from '../features/auth/ProtectedRoute.js';
 import { RegisterPage } from '../features/auth/RegisterPage.js';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.js';
 import { PricingPage } from '../features/billing/PricingPage.js';
+import { CalendarPage } from '../features/calendar/CalendarPage.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
 import { SettingsPage } from '../features/settings/SettingsPage.js';
 import { TagViewPage } from '../features/tags/TagViewPage.js';
@@ -99,6 +100,7 @@ export function App() {
                 <Route path="/today" element={<SmartViewPage view="today" />} />
                 <Route path="/inbox" element={<SmartViewPage view="inbox" />} />
                 <Route path="/upcoming" element={<SmartViewPage view="upcoming" />} />
+                <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/completed" element={<SmartViewPage view="completed" />} />
                 <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
                 <Route path="/tags/:tagId" element={<TagViewPage />} />

@@ -2,6 +2,7 @@ import { getPlanConfig } from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
+  Calendar,
   CalendarDays,
   CalendarRange,
   CheckCircle2,
@@ -44,6 +45,7 @@ import { useWorkspace } from './WorkspaceContext.js';
 interface AppShellProps {
   children: ReactNode;
   pageTitle?: string;
+  wide?: boolean;
 }
 
 function MiniProgressRing({
@@ -87,7 +89,7 @@ function MiniProgressRing({
   );
 }
 
-export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
+export function AppShell({ children, pageTitle = 'Hôm nay', wide = false }: AppShellProps) {
   const { user, logoutMutation } = useAuth();
   const {
     openQuickAdd,
@@ -159,6 +161,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
       urgent: overdueCount > 0,
     },
     { to: '/upcoming', label: 'Sắp tới', icon: CalendarRange, count: 0, urgent: false },
+    { to: '/calendar', label: 'Lịch', icon: Calendar, count: 0, urgent: false },
     { to: '/completed', label: 'Đã hoàn thành', icon: CheckCircle2, count: 0, urgent: false },
   ];
 
@@ -669,7 +672,12 @@ export function AppShell({ children, pageTitle = 'Hôm nay' }: AppShellProps) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[760px] flex-1 px-4 pb-24 pt-6 lg:px-6 lg:py-8">
+        <main
+          className={cn(
+            'mx-auto w-full flex-1 px-4 pb-24 pt-6 lg:px-6 lg:py-8',
+            wide ? 'max-w-[1280px]' : 'max-w-[760px]',
+          )}
+        >
           {children}
         </main>
       </div>

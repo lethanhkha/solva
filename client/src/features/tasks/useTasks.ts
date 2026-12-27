@@ -81,6 +81,20 @@ export function useTasks(
   });
 }
 
+export function useCalendarTasks(from: string, to: string, includeCompleted = false) {
+  const today = getTodayIsoDate();
+  return useQuery({
+    queryKey: queryKeys.calendarTasks(from, to, includeCompleted),
+    enabled: Boolean(from && to),
+    queryFn: async () => {
+      const params = new URLSearchParams({ view: 'calendar', from, to, today });
+      if (includeCompleted) params.set('includeCompleted', 'true');
+      const res = await apiRequest<{ tasks: TaskDto[] }>(`/tasks?${params.toString()}`);
+      return res.tasks;
+    },
+  });
+}
+
 export function useCompletedTasks(enabled = true) {
   return useInfiniteQuery({
     queryKey: queryKeys.tasks('completed'),

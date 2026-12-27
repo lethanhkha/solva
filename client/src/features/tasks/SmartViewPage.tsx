@@ -27,11 +27,11 @@ import { useCompletedTasks, useTaskMutations, useTasks } from './useTasks.js';
 import { useTaskSelection } from './useTaskSelection.js';
 
 interface SmartViewPageProps {
-  view: Exclude<TaskViewType, 'project' | 'tag'>;
+  view: Exclude<TaskViewType, 'project' | 'tag' | 'calendar'>;
 }
 
 const VIEW_META: Record<
-  Exclude<TaskViewType, 'project' | 'tag'>,
+  Exclude<TaskViewType, 'project' | 'tag' | 'calendar'>,
   { title: string; emptyTitle: string; emptyDesc: string }
 > = {
   today: {

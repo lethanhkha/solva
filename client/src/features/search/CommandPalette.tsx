@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Calendar,
   CalendarDays,
   CalendarRange,
   CheckCircle2,
@@ -138,6 +139,16 @@ export function CommandPalette() {
         icon: CalendarRange,
         onSelect: () => {
           navigate('/upcoming');
+          close();
+        },
+      },
+      {
+        id: 'nav-calendar',
+        label: 'Lịch',
+        keywords: 'lich thang calendar schedule',
+        icon: Calendar,
+        onSelect: () => {
+          navigate('/calendar');
           close();
         },
       },

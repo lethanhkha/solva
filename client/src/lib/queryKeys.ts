@@ -11,6 +11,8 @@ export const queryKeys = {
   sections: (projectId: string) => ['sections', projectId] as const,
   tasks: (view: TaskViewType, projectId?: string, includeCompleted = false) =>
     ['tasks', view, projectId ?? null, includeCompleted] as const,
+  calendarTasks: (from: string, to: string, includeCompleted: boolean) =>
+    ['tasks', 'calendar', from, to, includeCompleted] as const,
   taskDetail: (id: string) => ['tasks', 'detail', id] as const,
   subtasks: (parentId: string) => ['tasks', 'subtasks', parentId] as const,
   search: (q: string) => ['search', q] as const,

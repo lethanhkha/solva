@@ -8,7 +8,9 @@ import {
   ArchiveRestore,
   CheckSquare,
   ChevronRight,
+  Columns3,
   FolderOpen,
+  List,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -30,8 +32,11 @@ import { useTaskSelection } from '../tasks/useTaskSelection.js';
 import { useTaskMutations, useTasks } from '../tasks/useTasks.js';
 import { DeleteProjectModal } from './DeleteProjectModal.js';
 import { ProjectIconView } from './ProjectIconView.js';
+import { ProjectKanbanBoard } from './ProjectKanbanBoard.js';
 import { ProjectModal } from './ProjectModal.js';
 import { useProjectMutations, useProjects, useSectionMutations, useSections } from './useProjects.js';
+
+type ProjectViewMode = 'list' | 'board';
 
 export function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -66,6 +71,24 @@ export function ProjectDetailPage() {
   const [newSectionName, setNewSectionName] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
   const [completedOpenOverride, setCompletedOpenOverride] = useState<boolean | null>(null);
+  const [viewMode, setViewMode] = useState<ProjectViewMode>(() => {
+    try {
+      return localStorage.getItem(`solva_project_view_${projectId ?? 'default'}`) === 'board'
+        ? 'board'
+        : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(`solva_project_view_${projectId ?? 'default'}`);
+      setViewMode(stored === 'board' ? 'board' : 'list');
+    } catch {
+      setViewMode('list');
+    }
+  }, [projectId]);
 
   useEffect(() => {
     if (!projectMenuOpen) return;
@@ -138,6 +161,19 @@ export function ProjectDetailPage() {
     () => orderedTasks.filter((t) => selectedIds.has(t.id)),
     [orderedTasks, selectedIds],
   );
+
+  const handleViewModeChange = (mode: ProjectViewMode) => {
+    if (mode === viewMode) return;
+    setViewMode(mode);
+    if (mode === 'board') {
+      clearSelection();
+    }
+    try {
+      localStorage.setItem(`solva_project_view_${projectId ?? 'default'}`, mode);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleToggleArchive = async () => {
     if (!project) return;
@@ -222,7 +258,7 @@ export function ProjectDetailPage() {
 
   if (projectsLoading || tasksLoading) {
     return (
-      <AppShell pageTitle="Dự án">
+      <AppShell pageTitle="Dự án" wide={viewMode === 'board'}>
         <ProjectPageSkeleton />
       </AppShell>
     );
@@ -230,7 +266,7 @@ export function ProjectDetailPage() {
 
   if (!project) {
     return (
-      <AppShell pageTitle="Không tìm thấy dự án">
+      <AppShell pageTitle="Không tìm thấy dự án" wide={viewMode === 'board'}>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
           <p className="text-[15px] font-semibold text-[var(--text-primary)]">
             Dự án không tồn tại hoặc đã bị xóa
@@ -249,7 +285,7 @@ export function ProjectDetailPage() {
       : 0;
 
   return (
-    <AppShell pageTitle={project.name}>
+    <AppShell pageTitle={project.name} wide={viewMode === 'board'}>
       <div className="space-y-6">
         {/* Project Header & Progress */}
         <div className="space-y-3 border-b border-[var(--border-subtle)] pb-4">
@@ -285,6 +321,46 @@ export function ProjectDetailPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               <div
                 role="group"
+                aria-label="Chế độ xem dự án"
+                className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
+              >
+                {(
+                  [
+                    { value: 'list', label: 'Danh sách', icon: List },
+                    { value: 'board', label: 'Bảng', icon: Columns3 },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = viewMode === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleViewModeChange(item.value)}
+                      className={cn(
+                        'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                        active
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="project-view-pill"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[var(--bg-surface)] shadow-xs"
+                        />
+                      )}
+                      <Icon className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                role="group"
                 aria-label="Lọc theo mức độ ưu tiên"
                 className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-0.5"
               >
@@ -316,7 +392,7 @@ export function ProjectDetailPage() {
                 })}
               </div>
 
-              {orderedTasks.length > 0 && (
+              {viewMode === 'list' && orderedTasks.length > 0 && (
                 <Button
                   type="button"
                   size="sm"
@@ -492,6 +568,23 @@ export function ProjectDetailPage() {
         )}
 
         <LayoutGroup id={`project-${project.id}`}>
+        {viewMode === 'board' ? (
+          <ProjectKanbanBoard
+            sections={sections}
+            tasks={pendingTasks}
+            onToggleTask={(t) =>
+              toggleTask.mutate({ id: t.id, isCompleted: !t.isCompleted, title: t.title })
+            }
+            onSelectTask={setSelectedTask}
+            onReorder={(payload) => reorderTask.mutate(payload)}
+            onQuickAddInColumn={(sectionId) => openQuickAdd({ projectId: project.id, sectionId })}
+            onCreateSection={async (name) => {
+              await createSection.mutateAsync(name);
+            }}
+            disableDrag={priorityFilter !== 'all'}
+          />
+        ) : (
+          <>
         <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           {/* Unsectioned tasks */}
           {unsectionedTasks.length > 0 && (
@@ -651,6 +744,8 @@ export function ProjectDetailPage() {
             </Button>
           )}
         </div>
+          </>
+        )}
 
         {/* Completed tasks inside project */}
         {completedTasks.length > 0 && (
