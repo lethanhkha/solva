@@ -15,7 +15,7 @@ import {
   type TaskViewType,
   type ToggleTaskResponseDto,
 } from '@solva/shared';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
 import { projects, sections, tags, taskTags, tasks } from '../db/schema.js';
@@ -31,6 +31,20 @@ function getLocalIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function parseCalendarDate(raw: string | undefined): Date | null {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const [y, m, d] = raw.split('-').map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (
+    date.getUTCFullYear() !== y ||
+    date.getUTCMonth() !== m - 1 ||
+    date.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return date;
 }
 
 export function createTaskRoutes(db: SolvaDb) {
@@ -300,6 +314,36 @@ export function createTaskRoutes(db: SolvaDb) {
                     ),
               )
               .orderBy(asc(tasks.dueDate), asc(tasks.priority), asc(tasks.position));
+    } else if (view === 'calendar') {
+      const from = c.req.query('from');
+      const to = c.req.query('to');
+      const fromDate = parseCalendarDate(from);
+      const toDate = parseCalendarDate(to);
+      if (
+        !fromDate ||
+        !toDate ||
+        fromDate > toDate ||
+        (toDate.getTime() - fromDate.getTime()) / 86_400_000 > 62
+      ) {
+        return jsonError(c, 400, 'VALIDATION_ERROR', 'Khoảng thời gian lịch không hợp lệ.');
+      }
+
+      const fromIso = from!;
+      const toIso = to!;
+      rows = await db
+        .select()
+        .from(tasks)
+        .where(
+          includeCompleted
+            ? and(eq(tasks.userId, user.id), gte(tasks.dueDate, fromIso), lte(tasks.dueDate, toIso))
+            : and(
+                eq(tasks.userId, user.id),
+                gte(tasks.dueDate, fromIso),
+                lte(tasks.dueDate, toIso),
+                eq(tasks.isCompleted, false),
+              ),
+        )
+        .orderBy(asc(tasks.dueDate), asc(tasks.priority), asc(tasks.position));
     } else {
       return jsonError(c, 400, 'VALIDATION_ERROR', 'Chế độ xem không hợp lệ. Vui lòng tải lại trang.');
     }

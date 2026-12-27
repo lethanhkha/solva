@@ -78,7 +78,7 @@ export interface SectionDto {
 }
 
 export type TaskPriority = 1 | 2 | 3 | 4;
-export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project' | 'tag';
+export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project' | 'tag' | 'calendar';
 export type RecurrenceRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
 export interface TagSummaryDto {
