@@ -1,4 +1,9 @@
-import type { TaskDto, TaskPriority } from '@solva/shared';
+import {
+  PRIORITY_SHORT_LABELS,
+  formatPriorityTooltip,
+  type TaskDto,
+  type TaskPriority,
+} from '@solva/shared';
 import { motion } from 'motion/react';
 import { AlertCircle, CheckSquare, Pencil, Plus, Tag } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -6,6 +11,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
 import { cn } from '../../lib/cn.js';
 import { useProjects } from '../projects/useProjects.js';
@@ -18,10 +24,10 @@ import { useTags } from './useTags.js';
 
 const PRIORITY_FILTERS: Array<{ value: TaskPriority | 'all'; label: string }> = [
   { value: 'all', label: 'Tất cả' },
-  { value: 1, label: 'P1' },
-  { value: 2, label: 'P2' },
-  { value: 3, label: 'P3' },
-  { value: 4, label: 'P4' },
+  { value: 1, label: PRIORITY_SHORT_LABELS[1] },
+  { value: 2, label: PRIORITY_SHORT_LABELS[2] },
+  { value: 3, label: PRIORITY_SHORT_LABELS[3] },
+  { value: 4, label: PRIORITY_SHORT_LABELS[4] },
 ];
 
 export function TagViewPage() {
@@ -94,9 +100,10 @@ export function TagViewPage() {
                     key={String(f.value)}
                     type="button"
                     aria-pressed={active}
+                    title={f.value === 'all' ? 'Tất cả mức ưu tiên' : formatPriorityTooltip(f.value)}
                     onClick={() => setPriorityFilter(f.value)}
                     className={cn(
-                      'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                      'relative inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
                       active
                         ? 'text-[var(--text-primary)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -108,6 +115,9 @@ export function TagViewPage() {
                         transition={{ type: 'spring', stiffness: 450, damping: 34 }}
                         className="absolute inset-0 rounded-md bg-[var(--bg-surface)] shadow-xs"
                       />
+                    )}
+                    {f.value !== 'all' && (
+                      <PriorityIcon priority={f.value} size="xs" className="relative z-10" />
                     )}
                     <span className="relative z-10">{f.label}</span>
                   </button>

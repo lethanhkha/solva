@@ -11,6 +11,7 @@ import { useMemo, useState, type DragEvent } from 'react';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { TaskListSkeleton } from '../../components/ui/Skeleton.js';
 import { cn } from '../../lib/cn.js';
 import {
@@ -318,9 +319,9 @@ export function CalendarPage() {
                                   draggedTaskId === task.id && 'opacity-40',
                                 )}
                               >
-                                <span
-                                  className={cn('h-1.5 w-1.5 shrink-0 rounded-full', priority.dot)}
-                                />
+                                {task.priority < 4 && (
+                                  <PriorityIcon priority={task.priority} size="xs" />
+                                )}
                                 <span
                                   className={cn(
                                     'min-w-0 flex-1 truncate',

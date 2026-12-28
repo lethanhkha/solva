@@ -1,4 +1,10 @@
-import { PRIORITY_LABELS, type TaskPriority } from '@solva/shared';
+import {
+  PRIORITY_LABELS,
+  PRIORITY_SHORT_LABELS,
+  formatPriorityTooltip,
+  type TaskPriority,
+} from '@solva/shared';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { cn } from '../../lib/cn.js';
 
 interface PriorityPickerProps {
@@ -7,33 +13,33 @@ interface PriorityPickerProps {
   compact?: boolean;
 }
 
-const PRIORITY_OPTIONS: Array<{
-  value: TaskPriority;
-  shortLabel: string;
-  dotClass: string;
-}> = [
-  { value: 1, shortLabel: 'P1 Cao', dotClass: 'bg-[var(--status-danger)]' },
-  { value: 2, shortLabel: 'P2 TB', dotClass: 'bg-[var(--status-warning)]' },
-  { value: 3, shortLabel: 'P3 Thấp', dotClass: 'bg-[var(--status-info)]' },
-  { value: 4, shortLabel: 'P4 Thường', dotClass: 'bg-[var(--border-strong)]' },
-];
+const PRIORITY_VALUES: readonly TaskPriority[] = [1, 2, 3, 4];
 
 export function PriorityPicker({ value, onChange, compact = false }: PriorityPickerProps) {
   return (
     <div
       role="group"
       aria-label="Chọn mức ưu tiên"
-      className={cn(compact ? 'inline-flex flex-wrap items-center gap-1' : 'grid grid-cols-2 gap-1.5 sm:grid-cols-4')}
+      className={cn(
+        compact
+          ? 'inline-flex flex-wrap items-center gap-1'
+          : 'grid grid-cols-2 gap-1.5 sm:grid-cols-4',
+      )}
     >
-      {PRIORITY_OPTIONS.map((opt) => {
-        const active = value === opt.value;
+      {PRIORITY_VALUES.map((opt) => {
+        const active = value === opt;
+        const label = compact
+          ? PRIORITY_SHORT_LABELS[opt]
+          : opt === 4
+            ? 'Không'
+            : PRIORITY_LABELS[opt];
         return (
           <button
-            key={opt.value}
+            key={opt}
             type="button"
             aria-pressed={active}
-            title={PRIORITY_LABELS[opt.value]}
-            onClick={() => onChange(opt.value)}
+            title={formatPriorityTooltip(opt)}
+            onClick={() => onChange(opt)}
             className={cn(
               'inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-colors cursor-pointer',
               compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2 text-[12px]',
@@ -42,8 +48,8 @@ export function PriorityPicker({ value, onChange, compact = false }: PriorityPic
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
             )}
           >
-            <span className={cn('h-2 w-2 shrink-0 rounded-full', opt.dotClass)} aria-hidden="true" />
-            <span>{compact ? `P${opt.value}` : opt.shortLabel}</span>
+            <PriorityIcon priority={opt} size={compact ? 'xs' : 'sm'} />
+            <span>{label}</span>
           </button>
         );
       })}

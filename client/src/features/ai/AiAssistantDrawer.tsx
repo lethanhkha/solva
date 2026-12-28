@@ -1,4 +1,5 @@
 import {
+  PRIORITY_SHORT_LABELS,
   getPlanConfig,
   type AiChatMessage,
   type AiParseResponseDto,
@@ -26,13 +27,6 @@ import { useProjects } from '../projects/useProjects.js';
 interface EditableProposedTask extends AiProposedTaskDto {
   selected: boolean;
 }
-
-const COMPACT_PRIORITY_LABELS: Record<TaskPriority, string> = {
-  1: 'P1 Cao',
-  2: 'P2 TB',
-  3: 'P3 Thấp',
-  4: 'P4 Thường',
-};
 
 const SAMPLE_PROMPTS = [
   'Chuẩn bị buổi thuyết trình dự án vào thứ 6, cần làm slide và gửi trước cho nhóm',
@@ -583,7 +577,7 @@ export function AiAssistantDrawer() {
                                 >
                                   {([1, 2, 3, 4] as const).map((p) => (
                                     <option key={p} value={p}>
-                                      {COMPACT_PRIORITY_LABELS[p]}
+                                      {PRIORITY_SHORT_LABELS[p]}
                                     </option>
                                   ))}
                                 </select>

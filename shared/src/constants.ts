@@ -31,11 +31,30 @@ export const PROJECT_ICONS = [
 export type ProjectIcon = (typeof PROJECT_ICONS)[number];
 
 export const PRIORITY_LABELS: Record<1 | 2 | 3 | 4, string> = {
-  1: 'P1 — Cao',
-  2: 'P2 — Trung bình',
-  3: 'P3 — Thấp',
-  4: 'P4 — Không ưu tiên',
+  1: 'Cao',
+  2: 'Trung bình',
+  3: 'Thấp',
+  4: 'Không ưu tiên',
 };
+
+export const PRIORITY_SHORT_LABELS: Record<1 | 2 | 3 | 4, string> = {
+  1: 'Cao',
+  2: 'TB',
+  3: 'Thấp',
+  4: 'Không',
+};
+
+export const PRIORITY_CODES: Record<1 | 2 | 3 | 4, string> = {
+  1: 'P1',
+  2: 'P2',
+  3: 'P3',
+  4: 'P4',
+};
+
+export function formatPriorityTooltip(priority: 1 | 2 | 3 | 4): string {
+  if (priority === 4) return 'Không ưu tiên (P4)';
+  return `Ưu tiên ${PRIORITY_LABELS[priority]} (${PRIORITY_CODES[priority]})`;
+}
 
 export const PLAN_TIERS = ['free', 'pro', 'max'] as const satisfies readonly PlanTier[];
 

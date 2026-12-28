@@ -1,6 +1,14 @@
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import type { ProjectDto, SectionDto, TaskDto, TaskPriority } from '@solva/shared';
+import {
+  PRIORITY_LABELS,
+  PRIORITY_SHORT_LABELS,
+  formatPriorityTooltip,
+  type ProjectDto,
+  type SectionDto,
+  type TaskDto,
+  type TaskPriority,
+} from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -21,6 +29,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { Modal } from '../../components/ui/Modal.js';
 import { ProjectPageSkeleton } from '../../components/ui/Skeleton.js';
 import { ApiClientError } from '../../lib/apiClient.js';
@@ -371,9 +380,10 @@ export function ProjectDetailPage() {
                       key={String(val)}
                       type="button"
                       aria-pressed={active}
+                      title={val === 'all' ? 'Tất cả mức ưu tiên' : formatPriorityTooltip(val)}
                       onClick={() => setPriorityFilter(val)}
                       className={cn(
-                        'relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
+                        'relative inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer',
                         active
                           ? 'text-[var(--text-primary)]'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -386,7 +396,12 @@ export function ProjectDetailPage() {
                           className="absolute inset-0 rounded-md bg-[var(--bg-surface)] shadow-xs"
                         />
                       )}
-                      <span className="relative z-10">{val === 'all' ? 'Tất cả' : `P${val}`}</span>
+                      {val !== 'all' && (
+                        <PriorityIcon priority={val} size="xs" className="relative z-10" />
+                      )}
+                      <span className="relative z-10">
+                        {val === 'all' ? 'Tất cả' : PRIORITY_SHORT_LABELS[val]}
+                      </span>
                     </button>
                   );
                 })}
@@ -550,10 +565,10 @@ export function ProjectDetailPage() {
         {!isError && priorityFilter !== 'all' && tasks.length > 0 && filteredTasks.length === 0 && (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center">
             <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
-              Không có công việc mức P{priorityFilter}
+              Không có công việc mức ưu tiên {PRIORITY_LABELS[priorityFilter]}
             </h2>
             <p className="mt-1 max-w-sm text-[13px] text-[var(--text-muted)]">
-              Dự án này hiện không có công việc nào ở mức ưu tiên P{priorityFilter}.
+              Dự án này hiện không có công việc nào ở mức ưu tiên {PRIORITY_LABELS[priorityFilter]}.
             </p>
             <Button
               type="button"

@@ -1,6 +1,11 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { formatRecurrenceLabel, type ProjectDto, type TaskDto } from '@solva/shared';
+import {
+  formatPriorityTooltip,
+  formatRecurrenceLabel,
+  type ProjectDto,
+  type TaskDto,
+} from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -14,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
 import { useFocus } from '../focus/FocusContext.js';
@@ -37,12 +43,6 @@ const PRIORITY_BORDER: Record<number, string> = {
   2: 'border-[var(--status-warning)] hover:bg-[var(--warning-soft)]',
   3: 'border-[var(--status-info)] hover:bg-[var(--accent-soft)]',
   4: 'border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
-};
-
-const PRIORITY_DOT: Record<number, string> = {
-  1: 'bg-[var(--status-danger)]',
-  2: 'bg-[var(--status-warning)]',
-  3: 'bg-[var(--status-info)]',
 };
 
 export function TaskItem({
@@ -420,9 +420,11 @@ export function TaskItem({
 
         {task.priority < 4 && (
           <span
-            title={`Ưu tiên P${task.priority}`}
-            className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[task.priority])}
-          />
+            title={formatPriorityTooltip(task.priority)}
+            className="inline-flex shrink-0 items-center"
+          >
+            <PriorityIcon priority={task.priority} size="sm" />
+          </span>
         )}
 
         {task.isCompleted && (

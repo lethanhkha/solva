@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { AppShell } from '../../app/AppShell.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { cn } from '../../lib/cn.js';
 import { useFocus } from '../focus/FocusContext.js';
 import { useDeleteFocusSession, useFocusSessions } from '../focus/useFocus.js';
@@ -296,10 +297,7 @@ export function AnalyticsPage() {
                         <div key={item.priority} className="space-y-1">
                           <div className="flex items-center justify-between gap-2 text-[12.5px]">
                             <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: PRIORITY_COLORS[item.priority] }}
-                              />
+                              <PriorityIcon priority={item.priority} size="sm" />
                               {PRIORITY_LABELS[item.priority]}
                             </span>
                             <span className="font-mono-tabular text-[11.5px] text-[var(--text-muted)]">

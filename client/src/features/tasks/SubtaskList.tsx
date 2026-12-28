@@ -1,9 +1,10 @@
 import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { createTaskSchema, type TaskDto } from '@solva/shared';
+import { createTaskSchema, formatPriorityTooltip, type TaskDto } from '@solva/shared';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { ApiClientError, getErrorMessage } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -22,12 +23,6 @@ const PRIORITY_BORDER: Record<number, string> = {
   2: 'border-[var(--status-warning)] hover:bg-[var(--warning-soft)]',
   3: 'border-[var(--status-info)] hover:bg-[var(--accent-soft)]',
   4: 'border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
-};
-
-const PRIORITY_DOT: Record<number, string> = {
-  1: 'bg-[var(--status-danger)]',
-  2: 'bg-[var(--status-warning)]',
-  3: 'bg-[var(--status-info)]',
 };
 
 function SubtaskRow({
@@ -124,9 +119,11 @@ function SubtaskRow({
         />
         {subtask.priority < 4 && (
           <span
-            title={`Ưu tiên P${subtask.priority}`}
-            className={cn('h-1.5 w-1.5 rounded-full', PRIORITY_DOT[subtask.priority])}
-          />
+            title={formatPriorityTooltip(subtask.priority)}
+            className="inline-flex shrink-0 items-center"
+          >
+            <PriorityIcon priority={subtask.priority} size="xs" />
+          </span>
         )}
         <button
           type="button"

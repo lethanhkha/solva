@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
+import { PriorityIcon } from '../../components/ui/PriorityIcon.js';
 import { getErrorMessage } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
@@ -36,16 +37,7 @@ interface BulkActionBarProps {
 
 type PopoverKey = 'due' | 'priority' | 'project' | 'tags' | null;
 
-const PRIORITY_OPTIONS: Array<{
-  value: TaskPriority;
-  label: string;
-  dotClass: string;
-}> = [
-  { value: 1, label: PRIORITY_LABELS[1], dotClass: 'bg-[var(--status-danger)]' },
-  { value: 2, label: PRIORITY_LABELS[2], dotClass: 'bg-[var(--status-warning)]' },
-  { value: 3, label: PRIORITY_LABELS[3], dotClass: 'bg-[var(--status-info)]' },
-  { value: 4, label: PRIORITY_LABELS[4], dotClass: 'bg-[var(--border-strong)]' },
-];
+const PRIORITY_VALUES: readonly TaskPriority[] = [1, 2, 3, 4];
 
 function getIsoDateOffset(days: number): string {
   const date = new Date();
@@ -73,7 +65,7 @@ function describeBulkSuccess(
         ? `Đã đặt hạn chót cho ${res.affectedCount} công việc`
         : `Đã xóa hạn chót của ${res.affectedCount} công việc`;
     case 'set_priority':
-      return `Đã đặt ưu tiên P${payload.priority} cho ${res.affectedCount} công việc`;
+      return `Đã đặt ưu tiên "${PRIORITY_LABELS[payload.priority]}" cho ${res.affectedCount} công việc`;
     case 'move_project': {
       if (!payload.projectId) {
         return `Đã chuyển ${res.affectedCount} công việc vào Inbox`;
@@ -379,18 +371,15 @@ export function BulkActionBar({
                       className={cn(popoverClass('left'), 'w-48')}
                     >
                       <div className="space-y-0.5">
-                        {PRIORITY_OPTIONS.map((opt) => (
+                        {PRIORITY_VALUES.map((val) => (
                           <button
-                            key={opt.value}
+                            key={val}
                             type="button"
-                            onClick={() => handlePriority(opt.value)}
+                            onClick={() => handlePriority(val)}
                             className={popoverItemClass}
                           >
-                            <span
-                              className={cn('h-2.5 w-2.5 shrink-0 rounded-full', opt.dotClass)}
-                              aria-hidden="true"
-                            />
-                            <span>{opt.label}</span>
+                            <PriorityIcon priority={val} size="sm" />
+                            <span>{PRIORITY_LABELS[val]}</span>
                           </button>
                         ))}
                       </div>
