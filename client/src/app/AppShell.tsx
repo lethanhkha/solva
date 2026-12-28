@@ -2,6 +2,7 @@ import { getPlanConfig } from '@solva/shared';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
+  BarChart3,
   Calendar,
   CalendarDays,
   CalendarRange,
@@ -163,6 +164,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay', wide = false }: App
     { to: '/upcoming', label: 'Sắp tới', icon: CalendarRange, count: 0, urgent: false },
     { to: '/calendar', label: 'Lịch', icon: Calendar, count: 0, urgent: false },
     { to: '/completed', label: 'Đã hoàn thành', icon: CheckCircle2, count: 0, urgent: false },
+    { to: '/analytics', label: 'Thống kê', icon: BarChart3, count: 0, urgent: false },
   ];
 
   const handleLogout = async () => {

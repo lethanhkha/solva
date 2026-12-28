@@ -114,6 +114,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('solva:open-focus'));
+        return;
+      }
+
       if (e.key === '?') {
         e.preventDefault();
         setShortcutsHelpOpen(true);

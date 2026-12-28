@@ -1,12 +1,13 @@
 import { updateTaskSchema, type RecurrenceRule, type TaskDto, type TaskPriority } from '@solva/shared';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, RotateCcw, Trash2, Unlink, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, RotateCcw, Timer, Trash2, Unlink, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
 import { Button } from '../../components/ui/Button.js';
 import { ApiClientError, apiRequest } from '../../lib/apiClient.js';
 import { formatDueDateLabel, getTodayIsoDate, getTomorrowIsoDate } from '../../lib/dateUtils.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
+import { useFocus } from '../focus/FocusContext.js';
 import { useProjects, useSections } from '../projects/useProjects.js';
 import { TagPicker } from '../tags/TagPicker.js';
 import { PriorityPicker } from './PriorityPicker.js';
@@ -21,6 +22,7 @@ export function TaskInspectorPanel() {
 
   const { data: projects = [] } = useProjects(false);
   const { updateTask, deleteTaskWithUndo, toggleTask } = useTaskMutations();
+  const { startFocus } = useFocus();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -214,19 +216,35 @@ export function TaskInspectorPanel() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-              <Button type="button" variant="secondary" size="sm" onClick={handleToggle}>
-                {activeTask.isCompleted ? (
-                  <>
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Khôi phục việc
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                    Đánh dấu xong
-                  </>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="secondary" size="sm" onClick={handleToggle}>
+                  {activeTask.isCompleted ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Khôi phục việc
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      Đánh dấu xong
+                    </>
+                  )}
+                </Button>
+                {!activeTask.isCompleted && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      startFocus({ id: activeTask.id, title: activeTask.title }, undefined, true);
+                      setSelectedTask(null);
+                    }}
+                  >
+                    <Timer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                    Tập trung
+                  </Button>
                 )}
-              </Button>
+              </div>
               <button
                 type="button"
                 onClick={() => void handleRequestClose()}

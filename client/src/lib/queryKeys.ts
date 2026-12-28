@@ -1,4 +1,4 @@
-import type { TaskViewType } from '@solva/shared';
+import type { AnalyticsRange, TaskViewType } from '@solva/shared';
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
@@ -16,4 +16,6 @@ export const queryKeys = {
   taskDetail: (id: string) => ['tasks', 'detail', id] as const,
   subtasks: (parentId: string) => ['tasks', 'subtasks', parentId] as const,
   search: (q: string) => ['search', q] as const,
+  focusSessions: (taskId?: string) => ['focus', 'sessions', taskId ?? 'all'] as const,
+  analytics: (range: AnalyticsRange) => ['analytics', range] as const,
 };

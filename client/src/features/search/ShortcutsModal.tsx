@@ -3,6 +3,7 @@ import { Modal } from '../../components/ui/Modal.js';
 
 const SHORTCUTS = [
   { keys: ['Q'], label: 'Thêm công việc nhanh' },
+  { keys: ['F'], label: 'Mở chế độ tập trung (Pomodoro)' },
   { keys: ['A'], label: 'Mở trợ lý Ghi chú AI' },
   { keys: ['⌘K', 'Ctrl K'], label: 'Tìm kiếm & bảng lệnh nhanh' },
   { keys: ['Ctrl \\'], label: 'Thu gọn / mở rộng thanh bên' },

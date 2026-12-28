@@ -10,11 +10,13 @@ import {
   ListPlus,
   Repeat,
   RotateCcw,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { cn } from '../../lib/cn.js';
 import { formatDueDateLabel } from '../../lib/dateUtils.js';
+import { useFocus } from '../focus/FocusContext.js';
 import { SubtaskList } from './SubtaskList.js';
 
 interface TaskItemProps {
@@ -64,6 +66,7 @@ export function TaskItem({
   const [expanded, setExpanded] = useState(false);
   const [focusSubtaskInput, setFocusSubtaskInput] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const { startFocus } = useFocus();
 
   useEffect(() => {
     if (isDragging && expanded) {
@@ -431,6 +434,18 @@ export function TaskItem({
             className="relative rounded p-1 text-[var(--text-muted)] before:absolute before:-inset-2 before:content-[''] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {!task.isCompleted && (
+          <button
+            type="button"
+            onClick={() => startFocus({ id: task.id, title: task.title }, undefined, true)}
+            title="Tập trung (Pomodoro)"
+            aria-label={`Tập trung vào ${task.title}`}
+            className="relative hidden rounded p-1 text-[var(--text-muted)] opacity-0 transition-opacity sm:inline-flex sm:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] cursor-pointer"
+          >
+            <Timer className="h-3.5 w-3.5" />
           </button>
         )}
 

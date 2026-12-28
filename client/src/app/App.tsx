@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AiAssistantDrawer } from '../features/ai/AiAssistantDrawer.js';
+import { AnalyticsPage } from '../features/analytics/AnalyticsPage.js';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.js';
 import { LoginPage } from '../features/auth/LoginPage.js';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute.js';
@@ -10,6 +11,8 @@ import { RegisterPage } from '../features/auth/RegisterPage.js';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage.js';
 import { PricingPage } from '../features/billing/PricingPage.js';
 import { CalendarPage } from '../features/calendar/CalendarPage.js';
+import { FocusProvider } from '../features/focus/FocusContext.js';
+import { FocusTimerBar } from '../features/focus/FocusTimerBar.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
 import { SettingsPage } from '../features/settings/SettingsPage.js';
 import { TagViewPage } from '../features/tags/TagViewPage.js';
@@ -92,8 +95,11 @@ export function App() {
               <Route
                 element={
                   <ProtectedRoute>
-                    <Outlet />
-                    <AiAssistantDrawer />
+                    <FocusProvider>
+                      <Outlet />
+                      <AiAssistantDrawer />
+                      <FocusTimerBar />
+                    </FocusProvider>
                   </ProtectedRoute>
                 }
               >
@@ -102,6 +108,7 @@ export function App() {
                 <Route path="/upcoming" element={<SmartViewPage view="upcoming" />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/completed" element={<SmartViewPage view="completed" />} />
+                <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
                 <Route path="/tags/:tagId" element={<TagViewPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
