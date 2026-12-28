@@ -1,4 +1,10 @@
-import type { PlanConfigDto, PlanTier, RecurrenceRule } from './types.js';
+import type {
+  AnalyticsRange,
+  FocusSessionMode,
+  PlanConfigDto,
+  PlanTier,
+  RecurrenceRule,
+} from './types.js';
 
 export const PROJECT_COLORS = [
   { name: 'Slate', value: '#64748B' },
@@ -101,3 +107,18 @@ export function formatRecurrenceLabel(rule: RecurrenceRule | null, interval = 1)
   if (rule === 'weekly') return n === 1 ? 'Hằng tuần' : `Mỗi ${n} tuần`;
   return n === 1 ? 'Hằng tháng' : `Mỗi ${n} tháng`;
 }
+
+export const FOCUS_MODES = [
+  'focus',
+  'short_break',
+  'long_break',
+] as const satisfies readonly FocusSessionMode[];
+
+export const FOCUS_PRESET_MINUTES = [15, 25, 45, 60] as const;
+
+export const BREAK_PRESET_MINUTES = {
+  short_break: 5,
+  long_break: 15,
+} as const;
+
+export const ANALYTICS_RANGES = ['7d', '30d', '90d'] as const satisfies readonly AnalyticsRange[];

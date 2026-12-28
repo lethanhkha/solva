@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PROJECT_ICONS } from './constants.js';
+import { ANALYTICS_RANGES, FOCUS_MODES, PROJECT_ICONS } from './constants.js';
 
 const hexColorSchema = z
   .string()
@@ -331,4 +331,25 @@ export const bulkTaskActionSchema = z.discriminatedUnion('action', [
 
 export const upgradePlanSchema = z.object({
   plan: z.enum(['free', 'pro', 'max'], { message: 'Gói dịch vụ không hợp lệ.' }),
+});
+
+export const createFocusSessionSchema = z
+  .object({
+    taskId: uuidRefSchema('công việc').nullable().optional().default(null),
+    mode: z.enum(FOCUS_MODES).default('focus'),
+    plannedSeconds: z.number().int().min(60).max(7200),
+    actualSeconds: z.number().int().min(60).max(7200),
+    status: z.enum(['completed', 'abandoned']).default('completed'),
+    startedAt: z.string().datetime(),
+    endedAt: z.string().datetime(),
+  })
+  .refine((v) => new Date(v.endedAt).getTime() >= new Date(v.startedAt).getTime(), {
+    message: 'Thời gian kết thúc phải sau thời gian bắt đầu.',
+    path: ['endedAt'],
+  });
+
+export const analyticsQuerySchema = z.object({
+  range: z.enum(ANALYTICS_RANGES).default('7d'),
+  today: dateStringSchema.optional(),
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
 });

@@ -191,3 +191,61 @@ export interface RescheduleOverdueResponseDto {
   today: string;
   previousDueDates: Array<{ id: string; dueDate: string | null }>;
 }
+
+export type FocusSessionMode = 'focus' | 'short_break' | 'long_break';
+export type FocusSessionStatus = 'completed' | 'abandoned';
+export type AnalyticsRange = '7d' | '30d' | '90d';
+
+export interface FocusSessionDto {
+  id: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  projectColor: string | null;
+  mode: FocusSessionMode;
+  plannedSeconds: number;
+  actualSeconds: number;
+  status: FocusSessionStatus;
+  startedAt: string;
+  endedAt: string;
+  createdAt: string;
+}
+
+export interface AnalyticsDailyPointDto {
+  date: string;
+  completedTasks: number;
+  focusMinutes: number;
+}
+
+export interface AnalyticsProjectStatDto {
+  projectId: string | null;
+  projectName: string;
+  color: string;
+  completedTasks: number;
+  focusMinutes: number;
+}
+
+export interface AnalyticsPriorityStatDto {
+  priority: TaskPriority;
+  completedTasks: number;
+  activeTasks: number;
+}
+
+export interface AnalyticsOverviewDto {
+  range: AnalyticsRange;
+  from: string;
+  to: string;
+  summary: {
+    completedTasks: number;
+    activeTasks: number;
+    overdueTasks: number;
+    focusMinutes: number;
+    focusSessionsCount: number;
+    currentStreakDays: number;
+    bestStreakDays: number;
+  };
+  dailySeries: AnalyticsDailyPointDto[];
+  byProject: AnalyticsProjectStatDto[];
+  byPriority: AnalyticsPriorityStatDto[];
+}

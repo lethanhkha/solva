@@ -5,6 +5,7 @@ import {
   date,
   doublePrecision,
   index,
+  integer,
   pgTable,
   primaryKey,
   smallint,
@@ -207,5 +208,33 @@ export const taskTags = pgTable(
   (table) => [
     primaryKey({ columns: [table.taskId, table.tagId] }),
     index('idx_task_tags_tag').on(table.tagId),
+  ],
+);
+
+export const focusSessions = pgTable(
+  'focus_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
+    mode: text('mode').notNull().default('focus'),
+    plannedSeconds: integer('planned_seconds').notNull(),
+    actualSeconds: integer('actual_seconds').notNull(),
+    status: text('status').notNull().default('completed'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('chk_focus_mode', sql`${table.mode} IN ('focus', 'short_break', 'long_break')`),
+    check('chk_focus_status', sql`${table.status} IN ('completed', 'abandoned')`),
+    check('chk_focus_planned', sql`${table.plannedSeconds} BETWEEN 60 AND 7200`),
+    check('chk_focus_actual', sql`${table.actualSeconds} BETWEEN 60 AND 7200`),
+    index('idx_focus_sessions_user_started').on(table.userId, table.startedAt),
+    index('idx_focus_sessions_task')
+      .on(table.userId, table.taskId)
+      .where(sql`${table.taskId} IS NOT NULL`),
   ],
 );
