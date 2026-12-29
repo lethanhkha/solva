@@ -1,17 +1,32 @@
 import {
   PRIORITY_SHORT_LABELS,
+  RECURRENCE_RULES,
+  formatRecurrenceLabel,
   getPlanConfig,
   type AiChatMessage,
   type AiParseResponseDto,
   type AiProposedTaskDto,
   type AiStatusDto,
   type ProjectDto,
+  type RecurrenceRule,
+  type TagDto,
   type TaskDto,
   type TaskPriority,
 } from '@solva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Check, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ListChecks,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkspace } from '../../app/WorkspaceContext.js';
@@ -23,9 +38,48 @@ import { queryKeys } from '../../lib/queryKeys.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useAuth } from '../auth/useAuth.js';
 import { useProjects } from '../projects/useProjects.js';
+import { useTags } from '../tags/useTags.js';
 
 interface EditableProposedTask extends AiProposedTaskDto {
   selected: boolean;
+}
+
+function isRecurrenceRule(value: unknown): value is RecurrenceRule {
+  return typeof value === 'string' && (RECURRENCE_RULES as readonly string[]).includes(value);
+}
+
+function normalizeProposedTask(raw: Partial<EditableProposedTask>): EditableProposedTask {
+  const recurrenceRule = isRecurrenceRule(raw.recurrenceRule) ? raw.recurrenceRule : null;
+  const rawInterval =
+    typeof raw.recurrenceInterval === 'number' && Number.isFinite(raw.recurrenceInterval)
+      ? Math.floor(raw.recurrenceInterval)
+      : 1;
+  return {
+    title: typeof raw.title === 'string' ? raw.title : '',
+    description: typeof raw.description === 'string' ? raw.description : '',
+    projectId: typeof raw.projectId === 'string' ? raw.projectId : null,
+    suggestedProjectName:
+      typeof raw.suggestedProjectName === 'string' ? raw.suggestedProjectName : null,
+    sectionId: typeof raw.sectionId === 'string' ? raw.sectionId : null,
+    dueDate: typeof raw.dueDate === 'string' ? raw.dueDate : null,
+    recurrenceRule,
+    recurrenceInterval: Math.max(1, Math.min(30, rawInterval)),
+    tagIds: Array.isArray(raw.tagIds)
+      ? raw.tagIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    suggestedTagNames: Array.isArray(raw.suggestedTagNames)
+      ? raw.suggestedTagNames.filter((s): s is string => typeof s === 'string')
+      : [],
+    subtasks: Array.isArray(raw.subtasks)
+      ? raw.subtasks.filter((s): s is string => typeof s === 'string')
+      : [],
+    priority:
+      raw.priority === 1 || raw.priority === 2 || raw.priority === 3 || raw.priority === 4
+        ? raw.priority
+        : 4,
+    isCompleted: typeof raw.isCompleted === 'boolean' ? raw.isCompleted : false,
+    selected: typeof raw.selected === 'boolean' ? raw.selected : true,
+  };
 }
 
 const SAMPLE_PROMPTS = [
@@ -34,12 +88,30 @@ const SAMPLE_PROMPTS = [
   'Dự án TOEIC: làm đề 9 - đã xong, ôn từ vựng part 5 vào tối mai',
 ];
 
+const QUICK_PROMPTS = [
+  {
+    label: 'Lập kế hoạch hôm nay',
+    mode: 'send',
+    message: 'Hôm nay mình nên ưu tiên làm việc nào trước?',
+  },
+  {
+    label: 'Việc quá hạn',
+    mode: 'send',
+    message: 'Tóm tắt các công việc quá hạn và gợi ý thứ tự xử lý.',
+  },
+  { label: 'Tách nhỏ việc', mode: 'prefill', text: 'Tách nhỏ công việc: ' },
+  { label: 'Lịch lặp lại', mode: 'prefill', text: 'Tạo lịch lặp lại: ' },
+] as const;
+
 export function AiAssistantDrawer() {
   const { aiDrawerOpen, setAiDrawerOpen, showToast } = useWorkspace();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data: projects = [] } = useProjects(false);
+  const { data: tags = [] } = useTags();
+
+  const tagById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags]);
 
   const storageKey = user?.id ? `solva_ai_draft_${user.id}` : null;
 
@@ -67,7 +139,11 @@ export function AiAssistantDrawer() {
       if (typeof parsed.input === 'string') setInput(parsed.input);
       if (Array.isArray(parsed.history)) setHistory(parsed.history as AiChatMessage[]);
       if (Array.isArray(parsed.proposedTasks)) {
-        setProposedTasks(parsed.proposedTasks as EditableProposedTask[]);
+        setProposedTasks(
+          parsed.proposedTasks.map((item) =>
+            normalizeProposedTask(item as Partial<EditableProposedTask>),
+          ),
+        );
       }
     } catch {
       // ignore corrupted draft
@@ -117,7 +193,7 @@ export function AiAssistantDrawer() {
           { role: 'assistant' as const, content: res.reply },
         ].slice(-12),
       );
-      setProposedTasks(res.tasks.map((t) => ({ ...t, selected: true })));
+      setProposedTasks(res.tasks.map((t) => ({ ...normalizeProposedTask(t), selected: true })));
       setInput('');
       requestAnimationFrame(() => promptInputRef.current?.focus());
     },
@@ -146,18 +222,37 @@ export function AiAssistantDrawer() {
 
   const batchCreateMutation = useMutation({
     mutationFn: (tasks: AiProposedTaskDto[]) =>
-      apiRequest<{ tasks: TaskDto[]; createdProjects?: ProjectDto[] }>('/tasks/batch', {
+      apiRequest<{
+        tasks: TaskDto[];
+        createdProjects?: ProjectDto[];
+        createdTags?: TagDto[];
+      }>('/tasks/batch', {
         method: 'POST',
-        body: JSON.stringify({ tasks }),
+        body: JSON.stringify({
+          tasks: tasks.map((task) => ({
+            ...task,
+            subtasks: task.subtasks.map((s) => s.trim()).filter((s) => s.length > 0),
+            recurrenceInterval: task.recurrenceRule
+              ? Math.max(1, Math.min(30, Math.floor(task.recurrenceInterval || 1)))
+              : 1,
+          })),
+        }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tags });
       const newProjCount = res.createdProjects?.length ?? 0;
-      const msg =
-        newProjCount > 0
-          ? `Đã tạo ${newProjCount} dự án mới và thêm ${res.tasks.length} công việc`
-          : `Đã thêm ${res.tasks.length} công việc từ Solva AI`;
+      const newTagCount = res.createdTags?.length ?? 0;
+      const parts: string[] = [];
+      if (newProjCount > 0) parts.push(`${newProjCount} dự án mới`);
+      if (newTagCount > 0) parts.push(`${newTagCount} nhãn mới`);
+      parts.push(`${res.tasks.length} công việc`);
+      const summary =
+        parts.length > 1
+          ? `${parts.slice(0, -1).join(', ')} và ${parts[parts.length - 1]}`
+          : parts[0];
+      const msg = `Đã thêm ${summary} từ Solva AI`;
       showToast({ message: msg });
       setProposedTasks([]);
       setHistory([]);
@@ -190,15 +285,51 @@ export function AiAssistantDrawer() {
     return Array.from(names);
   }, [selectedTasks]);
 
-  const handleSend = (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = input.trim();
+  const newTagNames = useMemo(() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const t of selectedTasks) {
+      for (const rawName of t.suggestedTagNames) {
+        const name = rawName.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        names.push(name);
+      }
+    }
+    return names;
+  }, [selectedTasks]);
+
+  const triggerParse = (message: string) => {
+    const trimmed = message.trim();
     if (!trimmed || parseMutation.isPending) return;
     setErrorMsg(null);
     parseMutation.mutate({
       message: trimmed,
       today: getTodayIsoDate(),
       history: history.slice(-10),
+    });
+  };
+
+  const handleSend = (e: FormEvent) => {
+    e.preventDefault();
+    triggerParse(input);
+  };
+
+  const handleQuickPrompt = (chip: (typeof QUICK_PROMPTS)[number]) => {
+    if (chip.mode === 'send') {
+      if (parseMutation.isPending) return;
+      triggerParse(chip.message);
+      return;
+    }
+    setInput(chip.text);
+    requestAnimationFrame(() => {
+      promptInputRef.current?.focus();
+      const el = promptInputRef.current;
+      if (el) {
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
     });
   };
 
@@ -445,12 +576,27 @@ export function AiAssistantDrawer() {
                       </div>
                     )}
 
+                    {newTagNames.length > 0 && (
+                      <div className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[12px] text-[var(--accent-primary)]">
+                        Tự động tạo {newTagNames.length} nhãn mới:{' '}
+                        <strong>{newTagNames.join(', ')}</strong>
+                      </div>
+                    )}
+
                     {proposedTasks.map((task, idx) => {
                       const selectValue = task.projectId
                         ? task.projectId
                         : task.suggestedProjectName
                           ? `__new__:${task.suggestedProjectName}`
                           : '';
+                      const recurrenceUnit =
+                        task.recurrenceRule === 'daily'
+                          ? 'ngày'
+                          : task.recurrenceRule === 'weekly'
+                            ? 'tuần'
+                            : task.recurrenceRule === 'monthly'
+                              ? 'tháng'
+                              : '';
 
                       return (
                         <motion.div
@@ -582,6 +728,179 @@ export function AiAssistantDrawer() {
                                   ))}
                                 </select>
                               </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <Repeat className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                                <select
+                                  aria-label="Chu kỳ lặp lại"
+                                  value={task.recurrenceRule ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const rule = isRecurrenceRule(val) ? val : null;
+                                    updateProposed(idx, {
+                                      recurrenceRule: rule,
+                                      recurrenceInterval:
+                                        rule && rule !== 'weekdays'
+                                          ? Math.max(1, Math.min(30, task.recurrenceInterval || 1))
+                                          : 1,
+                                    });
+                                  }}
+                                  className="h-7 min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-[11px] text-[var(--text-secondary)]"
+                                >
+                                  <option value="">Không lặp</option>
+                                  {RECURRENCE_RULES.map((rule) => (
+                                    <option key={rule} value={rule}>
+                                      {formatRecurrenceLabel(rule, 1)}
+                                    </option>
+                                  ))}
+                                </select>
+                                {task.recurrenceRule && task.recurrenceRule !== 'weekdays' && (
+                                  <>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={30}
+                                      aria-label="Khoảng lặp lại"
+                                      value={task.recurrenceInterval}
+                                      onChange={(e) => {
+                                        const n = Number(e.target.value);
+                                        updateProposed(idx, {
+                                          recurrenceInterval: Number.isFinite(n)
+                                            ? Math.max(1, Math.min(30, Math.floor(n)))
+                                            : 1,
+                                        });
+                                      }}
+                                      className="h-7 w-14 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 text-[11px] text-[var(--text-secondary)]"
+                                    />
+                                    <span className="shrink-0 text-[10.5px] text-[var(--text-muted)]">
+                                      {recurrenceUnit}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                <Tag className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                                {task.tagIds.map((tagId) => {
+                                  const tag = tagById.get(tagId);
+                                  if (!tag) return null;
+                                  return (
+                                    <span
+                                      key={tagId}
+                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-0.5 pl-1.5 pr-1 text-[10.5px] text-[var(--text-secondary)]"
+                                    >
+                                      <span
+                                        className="h-2 w-2 shrink-0 rounded-full"
+                                        style={{ backgroundColor: tag.color }}
+                                      />
+                                      {tag.name}
+                                      <button
+                                        type="button"
+                                        aria-label={`Bỏ nhãn ${tag.name}`}
+                                        onClick={() =>
+                                          updateProposed(idx, {
+                                            tagIds: task.tagIds.filter((id) => id !== tagId),
+                                          })
+                                        }
+                                        className="rounded-full p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                                {task.suggestedTagNames.map((name, tagIdx) => (
+                                  <span
+                                    key={`${name}-${tagIdx}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--accent-primary)]/50 bg-[var(--accent-soft)] py-0.5 pl-1.5 pr-1 text-[10.5px] text-[var(--accent-primary)]"
+                                  >
+                                    + {name}
+                                    <button
+                                      type="button"
+                                      aria-label={`Bỏ nhãn đề xuất ${name}`}
+                                      onClick={() =>
+                                        updateProposed(idx, {
+                                          suggestedTagNames: task.suggestedTagNames.filter(
+                                            (_, i) => i !== tagIdx,
+                                          ),
+                                        })
+                                      }
+                                      className="rounded-full p-0.5 text-[var(--accent-primary)]/70 hover:text-[var(--accent-primary)] cursor-pointer"
+                                    >
+                                      <X className="h-2.5 w-2.5" />
+                                    </button>
+                                  </span>
+                                ))}
+                                <select
+                                  aria-label="Thêm nhãn"
+                                  value=""
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (!val || task.tagIds.includes(val)) return;
+                                    updateProposed(idx, { tagIds: [...task.tagIds, val] });
+                                  }}
+                                  className="h-6 max-w-[92px] rounded border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-1 text-[10.5px] text-[var(--text-secondary)]"
+                                >
+                                  <option value="">+ Nhãn</option>
+                                  {tags
+                                    .filter((tag) => !task.tagIds.includes(tag.id))
+                                    .map((tag) => (
+                                      <option key={tag.id} value={tag.id}>
+                                        {tag.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+                                    <ListChecks className="h-3.5 w-3.5" />
+                                    <span>
+                                      Việc con
+                                      {task.subtasks.length > 0 ? ` (${task.subtasks.length})` : ''}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateProposed(idx, { subtasks: [...task.subtasks, ''] })
+                                    }
+                                    className="inline-flex items-center gap-0.5 rounded border border-dashed border-[var(--border-subtle)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)] cursor-pointer"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                    Việc con
+                                  </button>
+                                </div>
+                                {task.subtasks.map((subtask, subIdx) => (
+                                  <div key={subIdx} className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      aria-label={`Việc con ${subIdx + 1}`}
+                                      placeholder="Tên việc con..."
+                                      value={subtask}
+                                      onChange={(e) => {
+                                        const next = [...task.subtasks];
+                                        next[subIdx] = e.target.value;
+                                        updateProposed(idx, { subtasks: next });
+                                      }}
+                                      className="h-7 min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:border-[var(--accent-primary)] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label={`Xóa việc con ${subIdx + 1}`}
+                                      onClick={() =>
+                                        updateProposed(idx, {
+                                          subtasks: task.subtasks.filter((_, i) => i !== subIdx),
+                                        })
+                                      }
+                                      className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           </div>
                         </motion.div>
@@ -610,6 +929,19 @@ export function AiAssistantDrawer() {
                 onSubmit={handleSend}
                 className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
               >
+                <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {QUICK_PROMPTS.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      disabled={chip.mode === 'send' && parseMutation.isPending}
+                      onClick={() => handleQuickPrompt(chip)}
+                      className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="flex items-end gap-2">
                   <textarea
                     ref={promptInputRef}
