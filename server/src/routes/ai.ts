@@ -2,7 +2,7 @@ import { aiParseNoteSchema } from '@solva/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SolvaDb } from '../db/index.js';
-import { projects, sections, tasks } from '../db/schema.js';
+import { projects, sections, tags, tasks } from '../db/schema.js';
 import { AiServiceError, getAiConfig, parseNoteWithAi } from '../lib/aiClient.js';
 import { getAiQuotaStatus, recordAiUsage } from '../lib/aiQuota.js';
 import { createRequireAuth, type AuthEnv } from '../middleware/requireAuth.js';
@@ -71,6 +71,12 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
       .where(eq(sections.userId, user.id))
       .orderBy(asc(sections.position));
 
+    const userTags = await db
+      .select({ id: tags.id, name: tags.name })
+      .from(tags)
+      .where(eq(tags.userId, user.id))
+      .orderBy(asc(tags.name));
+
     const activeTaskRows = await db
       .select({
         title: tasks.title,
@@ -101,6 +107,7 @@ export function createAiRoutes(db: SolvaDb, fetchImpl?: typeof fetch) {
         projects: userProjects,
         sections: userSections,
         tasks: taskContext,
+        tags: userTags,
         fetchImpl,
       });
       await recordAiUsage(db, user.id, result.model);

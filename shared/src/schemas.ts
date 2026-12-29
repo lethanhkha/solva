@@ -225,12 +225,18 @@ export const aiProposedTaskSchema = z.object({
   suggestedProjectName: z.string().trim().max(80).nullable().default(null),
   sectionId: z.string().uuid().nullable().default(null),
   dueDate: dateStringSchema.nullable().default(null),
+  recurrenceRule: recurrenceRuleSchema.nullable().default(null),
+  recurrenceInterval: recurrenceIntervalSchema.default(1),
+  tagIds: z.array(z.string().uuid()).max(10).default([]),
+  suggestedTagNames: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+  subtasks: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
   isCompleted: z.boolean().default(false),
 });
 
 export const batchTaskItemSchema = createTaskSchema.extend({
   suggestedProjectName: z.string().trim().max(80).nullable().optional(),
+  suggestedTagNames: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   isCompleted: z.boolean().default(false),
 });
 

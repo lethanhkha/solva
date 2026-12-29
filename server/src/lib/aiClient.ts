@@ -1,4 +1,10 @@
-import type { AiChatMessage, AiParseResponseDto, AiProposedTaskDto, TaskPriority } from '@solva/shared';
+import type {
+  AiChatMessage,
+  AiParseResponseDto,
+  AiProposedTaskDto,
+  RecurrenceRule,
+  TaskPriority,
+} from '@solva/shared';
 
 interface ProviderConfig {
   baseUrl: string;
@@ -14,6 +20,11 @@ export interface ProjectContextItem {
 export interface SectionContextItem {
   id: string;
   projectId: string;
+  name: string;
+}
+
+export interface TagContextItem {
+  id: string;
   name: string;
 }
 
@@ -84,6 +95,7 @@ function buildSystemPrompt(
   projects: ProjectContextItem[],
   sections: SectionContextItem[],
   activeTasks: TaskContextItem[] = [],
+  tags: TagContextItem[] = [],
 ): string {
   const projectLines =
     projects.length > 0
@@ -94,6 +106,11 @@ function buildSystemPrompt(
     sections.length > 0
       ? sections.map((s) => `- ${s.id} (thuộc project ${s.projectId}): ${s.name}`).join('\n')
       : '(Không có)';
+
+  const tagLines =
+    tags.length > 0
+      ? tags.map((t) => `- ${t.id}: ${t.name}`).join('\n')
+      : '(Chưa có nhãn nào)';
 
   const taskLines =
     activeTasks.length > 0
@@ -120,6 +137,9 @@ ${projectLines}
 Danh sách Phân mục (Sections) hiện có:
 ${sectionLines}
 
+Danh sách Nhãn (Tags) hiện có của người dùng:
+${tagLines}
+
 Danh sách Công việc chưa hoàn thành hiện tại của người dùng (dùng để trả lời hỏi đáp / tư vấn kế hoạch / tránh trùng lặp):
 ${taskLines}
 
@@ -144,6 +164,9 @@ Bạn có 2 khả năng chính — hãy tự nhận diện ý định người d
    - "priority": 1 (Gấp / deadline sát / việc sống còn), 2 (Quan trọng / việc chính), 3 (Nên làm), 4 (Bình thường / mặc định).
    - "projectId" / "suggestedProjectName": Khớp dự án phù hợp nhất trong danh sách Dự án hiện có (TUYỆT ĐỐI KHÔNG bịa UUID). Nếu người dùng nhắc chủ đề/dự án mới chưa có trong danh sách, đặt "projectId": null và điền tên gọn đẹp vào "suggestedProjectName". Nếu là việc lẻ, đặt cả hai là null.
    - "sectionId": UUID phân mục khớp nhất thuộc đúng projectId đã chọn, ngược lại để null.
+   - "recurrenceRule" / "recurrenceInterval": Chỉ điền khi công việc có tính lặp lại rõ ràng. "recurrenceRule" thuộc ['daily', 'weekdays', 'weekly', 'monthly'] hoặc null; "recurrenceInterval" là số nguyên 1..30 (mặc định 1). Nếu không lặp, đặt "recurrenceRule": null và "recurrenceInterval": 1.
+   - "tagIds" / "suggestedTagNames": "tagIds" chỉ chứa UUID nhãn CÓ SẴN trong danh sách Nhãn ở trên, TUYỆT ĐỐI KHÔNG bịa UUID. Với nhãn mới chưa có, điền tên ngắn gọn 1–3 từ vào "suggestedTagNames" (không có dấu # ở đầu, tối đa 40 ký tự) và chỉ đề xuất khi thật sự rõ ràng.
+   - "subtasks": Đề xuất 2–6 bước ngắn gọn, cụ thể khi công việc phức tạp hoặc người dùng yêu cầu chia nhỏ; nếu đơn giản thì để mảng rỗng [].
    - "isCompleted": true nếu mang nghĩa đã xong ('đã xong', 'hoàn thành', 'done', 'đã nộp', 'đã gửi'...); false nếu chưa xong hoặc đang làm.
 
 === CHẾ ĐỘ 2: HỎI ĐÁP, TRA CỨU & TƯ VẤN KẾ HOẠCH ===
@@ -163,6 +186,11 @@ Chỉ trả về duy nhất 1 JSON object hợp lệ (KHÔNG markdown fence, KH�
       "suggestedProjectName": "Tên dự án mới hoặc null",
       "sectionId": "UUID hoặc null",
       "dueDate": "YYYY-MM-DD hoặc null",
+      "recurrenceRule": "daily" | "weekdays" | "weekly" | "monthly" | null,
+      "recurrenceInterval": 1,
+      "tagIds": ["UUID nhãn có sẵn"],
+      "suggestedTagNames": ["Tên nhãn mới ngắn gọn"],
+      "subtasks": ["Bước con ngắn gọn"],
       "priority": 1 | 2 | 3 | 4,
       "isCompleted": true | false
     }
@@ -194,12 +222,21 @@ function sanitizeTasks(
   rawTasks: unknown,
   projects: ProjectContextItem[],
   sections: SectionContextItem[],
+  tags: TagContextItem[] = [],
 ): AiProposedTaskDto[] {
   if (!Array.isArray(rawTasks)) return [];
 
   const validProjectIds = new Set(projects.map((p) => p.id));
   const projectNameToId = new Map(projects.map((p) => [p.name.trim().toLowerCase(), p.id]));
   const sectionMap = new Map(sections.map((s) => [s.id, s.projectId]));
+  const validTagIds = new Set(tags.map((t) => t.id));
+  const tagNameToId = new Map(tags.map((t) => [t.name.trim().toLowerCase(), t.id]));
+  const validRecurrenceRules = new Set<RecurrenceRule>([
+    'daily',
+    'weekdays',
+    'weekly',
+    'monthly',
+  ]);
 
   const result: AiProposedTaskDto[] = [];
   for (const item of rawTasks.slice(0, 20)) {
@@ -235,6 +272,79 @@ function sanitizeTasks(
     const rawDue = typeof obj.dueDate === 'string' ? obj.dueDate.trim() : '';
     const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null;
 
+    const rawRule =
+      typeof obj.recurrenceRule === 'string' ? obj.recurrenceRule.trim().toLowerCase() : '';
+    const recurrenceRule: RecurrenceRule | null = validRecurrenceRules.has(
+      rawRule as RecurrenceRule,
+    )
+      ? (rawRule as RecurrenceRule)
+      : null;
+
+    let recurrenceInterval = 1;
+    if (recurrenceRule !== null) {
+      const parsedInterval = Number(obj.recurrenceInterval);
+      if (Number.isFinite(parsedInterval)) {
+        recurrenceInterval = Math.min(30, Math.max(1, Math.trunc(parsedInterval)));
+      }
+    }
+
+    const tagIds: string[] = [];
+    const addTagId = (tagId: string) => {
+      if (tagIds.length >= 10) return;
+      if (validTagIds.has(tagId) && !tagIds.includes(tagId)) {
+        tagIds.push(tagId);
+      }
+    };
+
+    if (Array.isArray(obj.tagIds)) {
+      for (const rawTagId of obj.tagIds) {
+        if (typeof rawTagId === 'string') {
+          addTagId(rawTagId.trim());
+        }
+      }
+    }
+
+    const suggestedTagNames: string[] = [];
+    const seenSuggestedNames = new Set<string>();
+    if (Array.isArray(obj.suggestedTagNames)) {
+      for (const rawName of obj.suggestedTagNames) {
+        if (typeof rawName !== 'string') continue;
+        const cleaned = rawName.trim().replace(/^#+/, '').trim().slice(0, 40);
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        const existingTagId = tagNameToId.get(key);
+        if (existingTagId) {
+          addTagId(existingTagId);
+          continue;
+        }
+        if (suggestedTagNames.length >= 10 || seenSuggestedNames.has(key)) continue;
+        seenSuggestedNames.add(key);
+        suggestedTagNames.push(cleaned);
+      }
+    }
+
+    const subtasks: string[] = [];
+    const seenSubtasks = new Set<string>();
+    if (Array.isArray(obj.subtasks)) {
+      for (const rawSubtask of obj.subtasks) {
+        let rawSubtaskTitle = '';
+        if (typeof rawSubtask === 'string') {
+          rawSubtaskTitle = rawSubtask;
+        } else if (
+          rawSubtask &&
+          typeof rawSubtask === 'object' &&
+          typeof (rawSubtask as Record<string, unknown>).title === 'string'
+        ) {
+          rawSubtaskTitle = (rawSubtask as Record<string, unknown>).title as string;
+        }
+        const cleaned = rawSubtaskTitle.trim().slice(0, 200);
+        if (!cleaned || seenSubtasks.has(cleaned)) continue;
+        if (subtasks.length >= 20) break;
+        seenSubtasks.add(cleaned);
+        subtasks.push(cleaned);
+      }
+    }
+
     const rawPrio = Number(obj.priority);
     const priority: TaskPriority =
       rawPrio === 1 || rawPrio === 2 || rawPrio === 3 || rawPrio === 4 ? rawPrio : 4;
@@ -248,6 +358,11 @@ function sanitizeTasks(
       suggestedProjectName,
       sectionId,
       dueDate,
+      recurrenceRule,
+      recurrenceInterval,
+      tagIds,
+      suggestedTagNames,
+      subtasks,
       priority,
       isCompleted,
     });
@@ -272,6 +387,7 @@ export async function parseNoteWithAi(params: {
   projects: ProjectContextItem[];
   sections: SectionContextItem[];
   tasks?: TaskContextItem[];
+  tags?: TagContextItem[];
   fetchImpl?: typeof fetch;
 }): Promise<AiParseResponseDto> {
   const providers = resolveProviders();
@@ -285,6 +401,7 @@ export async function parseNoteWithAi(params: {
     params.projects,
     params.sections,
     params.tasks ?? [],
+    params.tags ?? [],
   );
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -306,7 +423,7 @@ export async function parseNoteWithAi(params: {
         body: JSON.stringify({
           model: provider.model,
           temperature: 0.2,
-          max_tokens: 1200,
+          max_tokens: 1800,
           response_format: { type: 'json_object' },
           messages,
         }),
@@ -338,7 +455,12 @@ export async function parseNoteWithAi(params: {
       }
 
       const parsed = extractJsonObject(content);
-      const tasks = sanitizeTasks(parsed.tasks, params.projects, params.sections);
+      const tasks = sanitizeTasks(
+        parsed.tasks,
+        params.projects,
+        params.sections,
+        params.tags ?? [],
+      );
       const reply =
         typeof parsed.reply === 'string' && parsed.reply.trim()
           ? parsed.reply.trim().slice(0, 1500)

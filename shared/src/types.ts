@@ -155,6 +155,11 @@ export interface AiProposedTaskDto {
   suggestedProjectName: string | null;
   sectionId: string | null;
   dueDate: string | null;
+  recurrenceRule: RecurrenceRule | null;
+  recurrenceInterval: number;
+  tagIds: string[];
+  suggestedTagNames: string[];
+  subtasks: string[];
   priority: TaskPriority;
   isCompleted: boolean;
 }

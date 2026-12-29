@@ -12,6 +12,7 @@ import {
   type ProjectDto,
   type RecurrenceRule,
   type RescheduleOverdueResponseDto,
+  type TagDto,
   type TaskViewType,
   type ToggleTaskResponseDto,
 } from '@solva/shared';
@@ -734,9 +735,15 @@ export function createTaskRoutes(db: SolvaDb) {
       if (ownerErr) {
         return jsonError(c, 404, 'NOT_FOUND', ownerErr);
       }
+      if (item.tagIds && item.tagIds.length > 0) {
+        const tagErr = await assertTagOwnership(user.id, item.tagIds);
+        if (tagErr) {
+          return jsonError(c, 404, 'NOT_FOUND', tagErr);
+        }
+      }
     }
 
-    const { createdRows, createdProjects } = await db.transaction(async (tx) => {
+    const { createdRows, createdProjects, createdTags } = await db.transaction(async (tx) => {
       // Auto-create any suggested projects that do not exist yet for this user
       const existingProjects = await tx
         .select()
@@ -752,6 +759,13 @@ export function createTaskRoutes(db: SolvaDb) {
       let nextProjPos = Number(maxProjPosRow?.max ?? 0);
       let colorIdx = existingProjects.length;
       const newProjects: ProjectDto[] = [];
+
+      const existingTags = await tx.select().from(tags).where(eq(tags.userId, user.id));
+      const tagMapByName = new Map(
+        existingTags.map((t) => [t.name.trim().toLowerCase(), t.id]),
+      );
+      let tagColorIdx = existingTags.length;
+      const newTags: TagDto[] = [];
 
       const resolvedItems = [];
       for (const item of parsed.data.tasks) {
@@ -796,7 +810,46 @@ export function createTaskRoutes(db: SolvaDb) {
           }
         }
 
-        resolvedItems.push({ ...item, resolvedProjectId });
+        const resolvedTagIds: string[] = [];
+        const addResolvedTagId = (tagId: string) => {
+          if (!resolvedTagIds.includes(tagId)) resolvedTagIds.push(tagId);
+        };
+        for (const tagId of item.tagIds ?? []) {
+          addResolvedTagId(tagId);
+        }
+        for (const rawName of item.suggestedTagNames ?? []) {
+          const cleaned = rawName.trim().replace(/^#+/, '').trim().slice(0, 40);
+          if (!cleaned) continue;
+          const key = cleaned.toLowerCase();
+          const existingId = tagMapByName.get(key);
+          if (existingId) {
+            addResolvedTagId(existingId);
+            continue;
+          }
+          const color = PROJECT_COLORS[tagColorIdx % PROJECT_COLORS.length]?.value ?? '#64748B';
+          tagColorIdx += 1;
+          const [createdTag] = await tx
+            .insert(tags)
+            .values({
+              userId: user.id,
+              name: cleaned,
+              color,
+            })
+            .returning();
+          if (createdTag) {
+            tagMapByName.set(key, createdTag.id);
+            addResolvedTagId(createdTag.id);
+            newTags.push({
+              id: createdTag.id,
+              name: createdTag.name,
+              color: createdTag.color,
+              taskCount: 0,
+              createdAt: createdTag.createdAt.toISOString(),
+            });
+          }
+        }
+
+        resolvedItems.push({ ...item, resolvedProjectId, resolvedTagIds });
       }
 
       const [maxPos] = await tx
@@ -809,13 +862,17 @@ export function createTaskRoutes(db: SolvaDb) {
       const valuesToInsert = resolvedItems.map((item) => {
         currentPos += 1000;
         const done = Boolean(item.isCompleted);
+        const resolvedRule = item.recurrenceRule ?? null;
+        const resolvedInterval = resolvedRule ? (item.recurrenceInterval ?? 1) : 1;
         return {
           userId: user.id,
           title: item.title,
           description: item.description,
           projectId: item.resolvedProjectId,
           sectionId: item.resolvedProjectId ? (item.sectionId ?? null) : null,
-          dueDate: item.dueDate ?? null,
+          dueDate: item.dueDate ?? (resolvedRule ? getLocalIsoDate() : null),
+          recurrenceRule: resolvedRule,
+          recurrenceInterval: resolvedInterval,
           priority: item.priority,
           isCompleted: done,
           completedAt: done ? now : null,
@@ -824,10 +881,59 @@ export function createTaskRoutes(db: SolvaDb) {
       });
 
       const insertedRows = await tx.insert(tasks).values(valuesToInsert).returning();
-      return { createdRows: insertedRows, createdProjects: newProjects };
+
+      const tagAssignments: (typeof taskTags.$inferInsert)[] = [];
+      const subtaskValues: (typeof tasks.$inferInsert)[] = [];
+      for (let i = 0; i < insertedRows.length; i += 1) {
+        const row = insertedRows[i];
+        const item = resolvedItems[i];
+        if (!row || !item) continue;
+
+        for (const tagId of item.resolvedTagIds) {
+          tagAssignments.push({ taskId: row.id, tagId });
+        }
+
+        if (item.subtasks && item.subtasks.length > 0) {
+          item.subtasks.forEach((rawSubtask, idx) => {
+            const normalized =
+              typeof rawSubtask === 'string'
+                ? { title: rawSubtask, dueDate: null }
+                : { title: rawSubtask.title, dueDate: rawSubtask.dueDate ?? null };
+            subtaskValues.push({
+              userId: user.id,
+              parentTaskId: row.id,
+              projectId: row.projectId,
+              sectionId: row.sectionId,
+              title: normalized.title,
+              description: '',
+              dueDate: normalized.dueDate,
+              priority: 4 as const,
+              isCompleted: row.isCompleted,
+              completedAt: row.completedAt,
+              position: (idx + 1) * 1000,
+            });
+          });
+        }
+      }
+
+      if (tagAssignments.length > 0) {
+        await tx.insert(taskTags).values(tagAssignments).onConflictDoNothing();
+      }
+      if (subtaskValues.length > 0) {
+        await tx.insert(tasks).values(subtaskValues);
+      }
+
+      return { createdRows: insertedRows, createdProjects: newProjects, createdTags: newTags };
     });
 
-    return c.json({ tasks: await enrichTaskDtos(db, user.id, createdRows), createdProjects }, 201);
+    return c.json(
+      {
+        tasks: await enrichTaskDtos(db, user.id, createdRows),
+        createdProjects,
+        createdTags,
+      },
+      201,
+    );
   });
 
   app.post('/tasks/reschedule-overdue', async (c) => {
