@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Crown,
+  Download,
   Inbox,
   LogOut,
   Menu,
@@ -41,6 +42,7 @@ import { cn } from '../lib/cn.js';
 import { getTodayIsoDate } from '../lib/dateUtils.js';
 import { useTheme } from '../lib/theme.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
+import { usePwaInstall } from '../lib/usePwaInstall.js';
 import { useWorkspace } from './WorkspaceContext.js';
 
 interface AppShellProps {
@@ -101,6 +103,7 @@ export function AppShell({ children, pageTitle = 'Hôm nay', wide = false }: App
     showToast,
   } = useWorkspace();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { canInstall, promptInstall } = usePwaInstall();
   const { data: allProjects = [] } = useProjects(true);
   const { data: allTags = [] } = useTags();
   const { data: inboxTasks = [] } = useTasks('inbox');
@@ -474,6 +477,19 @@ export function AppShell({ children, pageTitle = 'Hôm nay', wide = false }: App
       </div>
 
       <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+        {canInstall && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              void promptInstall();
+            }}
+            className="flex w-full items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Cài ứng dụng
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

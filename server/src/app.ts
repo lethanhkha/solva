@@ -83,6 +83,14 @@ export function createApp(db: SolvaDb) {
 
   const clientDistDir = path.resolve(__dirname, '../../client/dist');
   if (fs.existsSync(clientDistDir)) {
+    app.use('/sw.js', async (c, next) => {
+      await next();
+      c.header('Cache-Control', 'no-cache');
+    });
+    app.use('/manifest.webmanifest', async (c, next) => {
+      await next();
+      c.header('Cache-Control', 'no-cache');
+    });
     app.use('/*', serveStatic({ root: clientDistDir }));
     app.get('*', async (c) => {
       if (c.req.path.startsWith('/api/')) {
