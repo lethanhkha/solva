@@ -13,6 +13,7 @@ import { PricingPage } from '../features/billing/PricingPage.js';
 import { CalendarPage } from '../features/calendar/CalendarPage.js';
 import { FocusProvider } from '../features/focus/FocusContext.js';
 import { FocusTimerBar } from '../features/focus/FocusTimerBar.js';
+import { LandingPage } from '../features/landing/LandingPage.js';
 import { ProjectDetailPage } from '../features/projects/ProjectDetailPage.js';
 import { SettingsPage } from '../features/settings/SettingsPage.js';
 import { TagViewPage } from '../features/tags/TagViewPage.js';
@@ -30,7 +31,14 @@ const queryClient = new QueryClient({
   },
 });
 
-const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
+const PUBLIC_ROUTES = [
+  '/',
+  '/pricing',
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+];
 
 function SessionExpiredListener() {
   const queryClient = useQueryClient();
@@ -87,6 +95,7 @@ export function App() {
           <BrowserRouter>
             <SessionExpiredListener />
             <Routes>
+              <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -113,7 +122,7 @@ export function App() {
                 <Route path="/tags/:tagId" element={<TagViewPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
-              <Route path="*" element={<Navigate to="/today" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
         </WorkspaceProvider>

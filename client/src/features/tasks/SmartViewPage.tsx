@@ -27,6 +27,7 @@ import { cn } from '../../lib/cn.js';
 import { formatTodayHeading, formatUpcomingDateHeading, getTodayIsoDate } from '../../lib/dateUtils.js';
 import { useProjects } from '../projects/useProjects.js';
 import { useTags } from '../tags/useTags.js';
+import { OnboardingChecklist } from '../onboarding/OnboardingChecklist.js';
 import { InlineQuickAdd } from './InlineQuickAdd.js';
 import { BulkActionBar } from './BulkActionBar.js';
 import { TaskItem } from './TaskItem.js';
@@ -94,6 +95,7 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
   const [tagFilter, setTagFilter] = useState<string>('all');
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const hasAnyTask = tasks.length > 0 || projects.some((p) => p.totalTasks > 0);
   const today = getTodayIsoDate();
 
   const filteredTasks = useMemo(() => {
@@ -291,6 +293,10 @@ export function SmartViewPage({ view }: SmartViewPageProps) {
             )}
           </div>
         </div>
+
+        {view === 'today' && (
+          <OnboardingChecklist projectCount={projects.length} hasAnyTask={hasAnyTask} />
+        )}
 
         {isLoading && <TaskListSkeleton rows={4} />}
 
