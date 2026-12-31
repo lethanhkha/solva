@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { ANALYTICS_RANGES, FOCUS_MODES, PROJECT_ICONS } from './constants.js';
 
-const hexColorSchema = z
-  .string()
-  .regex(/^#[0-9A-Fa-f]{6}$/, 'Mã màu dự án không hợp lệ.');
+const hexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Mã màu dự án không hợp lệ.');
 const dateStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày hạn chót không hợp lệ. Vui lòng chọn lại từ lịch.');
@@ -55,11 +53,7 @@ export const resetPasswordSchema = z.object({
 });
 
 export const createProjectSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Vui lòng nhập tên dự án.')
-    .max(80, 'Tên dự án tối đa 80 ký tự.'),
+  name: z.string().trim().min(1, 'Vui lòng nhập tên dự án.').max(80, 'Tên dự án tối đa 80 ký tự.'),
   color: hexColorSchema.default('#64748B'),
   icon: z.enum(PROJECT_ICONS, { message: 'Biểu tượng dự án không hợp lệ.' }).default('folder'),
 });
@@ -122,11 +116,7 @@ export const recurrenceIntervalSchema = z
   .max(30, 'Khoảng lặp lại tối đa là 30.');
 
 export const createTagSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Vui lòng nhập tên nhãn.')
-    .max(40, 'Tên nhãn tối đa 40 ký tự.'),
+  name: z.string().trim().min(1, 'Vui lòng nhập tên nhãn.').max(40, 'Tên nhãn tối đa 40 ký tự.'),
   color: hexColorSchema.default('#64748B'),
 });
 
@@ -358,4 +348,71 @@ export const analyticsQuerySchema = z.object({
   range: z.enum(ANALYTICS_RANGES).default('7d'),
   today: dateStringSchema.optional(),
   tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
+
+const importIdSchema = z.string().trim().min(1).max(64);
+
+export const importDataBundleSchema = z.object({
+  version: z.literal(1, {
+    errorMap: () => ({
+      message: 'Phiên bản tệp sao lưu không được hỗ trợ (chỉ hỗ trợ phiên bản 1).',
+    }),
+  }),
+  exportedAt: z.string().optional(),
+  source: z.literal('solva').optional(),
+  projects: z
+    .array(
+      z.object({
+        id: importIdSchema,
+        name: z.string().trim().min(1).max(80),
+        color: hexColorSchema.default('#64748B'),
+        icon: z.enum(PROJECT_ICONS).default('folder'),
+        isArchived: z.boolean().default(false),
+        position: z.number().finite().default(1000),
+      }),
+    )
+    .max(50, 'Tối đa 50 dự án trong một tệp sao lưu.')
+    .default([]),
+  sections: z
+    .array(
+      z.object({
+        id: importIdSchema,
+        projectId: importIdSchema,
+        name: z.string().trim().min(1).max(80),
+        position: z.number().finite().default(1000),
+      }),
+    )
+    .max(200, 'Tối đa 200 phân mục trong một tệp sao lưu.')
+    .default([]),
+  tags: z
+    .array(
+      z.object({
+        id: importIdSchema,
+        name: z.string().trim().min(1).max(40),
+        color: hexColorSchema.default('#64748B'),
+      }),
+    )
+    .max(100, 'Tối đa 100 nhãn trong một tệp sao lưu.')
+    .default([]),
+  tasks: z
+    .array(
+      z.object({
+        id: importIdSchema,
+        parentTaskId: importIdSchema.nullable().default(null),
+        projectId: importIdSchema.nullable().default(null),
+        sectionId: importIdSchema.nullable().default(null),
+        title: z.string().trim().min(1).max(200),
+        description: z.string().max(2000).default(''),
+        dueDate: dateStringSchema.nullable().default(null),
+        recurrenceRule: recurrenceRuleSchema.nullable().default(null),
+        recurrenceInterval: recurrenceIntervalSchema.default(1),
+        priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(4),
+        isCompleted: z.boolean().default(false),
+        completedAt: z.string().datetime().nullable().default(null),
+        position: z.number().finite().default(1000),
+        tagIds: z.array(importIdSchema).max(10).default([]),
+      }),
+    )
+    .max(500, 'Tối đa 500 công việc trong một tệp sao lưu.')
+    .default([]),
 });

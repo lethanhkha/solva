@@ -20,7 +20,10 @@ export function jsonError(
   message: string,
   details?: unknown,
 ) {
-  return c.json({ error: { code, message, ...(details !== undefined ? { details } : {}) } }, status);
+  return c.json(
+    { error: { code, message, ...(details !== undefined ? { details } : {}) } },
+    status,
+  );
 }
 
 export function shouldEnforceSecurity(c: Context): boolean {
@@ -77,11 +80,19 @@ export const csrfOriginCheck: MiddlewareHandler = async (c, next) => {
   try {
     originHost = new URL(rawOrigin).host.toLowerCase();
   } catch {
-    return jsonError(c, 403, 'FORBIDDEN', 'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.');
+    return jsonError(
+      c,
+      403,
+      'FORBIDDEN',
+      'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.',
+    );
   }
 
   const allowedHosts = new Set<string>();
-  const requestHost = (c.req.header('x-forwarded-host') ?? c.req.header('host'))?.split(',')[0]?.trim().toLowerCase();
+  const requestHost = (c.req.header('x-forwarded-host') ?? c.req.header('host'))
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
   if (requestHost) allowedHosts.add(requestHost);
   if (process.env.APP_ORIGIN) {
     try {
@@ -92,7 +103,12 @@ export const csrfOriginCheck: MiddlewareHandler = async (c, next) => {
   }
 
   if (allowedHosts.size > 0 && !allowedHosts.has(originHost)) {
-    return jsonError(c, 403, 'FORBIDDEN', 'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.');
+    return jsonError(
+      c,
+      403,
+      'FORBIDDEN',
+      'Phiên truy cập không hợp lệ. Vui lòng tải lại trang và thử lại.',
+    );
   }
 
   await next();
@@ -197,6 +213,12 @@ export const forgotPasswordRateLimit = createRateLimiter({
   windowMs: 15 * 60_000,
   maxRequests: 5,
   message: 'Bạn đã gửi quá nhiều yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau 15 phút.',
+});
+
+export const dataPortabilityRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 10,
+  message: 'Bạn thao tác xuất/nhập dữ liệu quá nhanh. Vui lòng chờ 1 phút rồi thử lại.',
 });
 
 const loginLockoutBuckets = new Map<string, LoginLockoutEntry>();

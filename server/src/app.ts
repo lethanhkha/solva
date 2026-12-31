@@ -16,6 +16,7 @@ import { createAiRoutes } from './routes/ai.js';
 import { createAnalyticsRoutes } from './routes/analytics.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createBillingRoutes } from './routes/billing.js';
+import { createDataRoutes } from './routes/data.js';
 import { createFocusRoutes } from './routes/focus.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createProjectRoutes } from './routes/projects.js';
@@ -44,19 +45,26 @@ export function createApp(db: SolvaDb) {
   });
 
   const api = new Hono();
-  api.use(
-    '*',
-    bodyLimit({
-      maxSize: 100 * 1024,
-      onError: (c) =>
-        jsonError(
-          c,
-          413,
-          'VALIDATION_ERROR',
-          'Nội dung gửi lên quá lớn (tối đa 100KB). Vui lòng rút gọn và thử lại.',
-        ),
-    }),
-  );
+  const globalBodyLimit = bodyLimit({
+    maxSize: 100 * 1024,
+    onError: (c) =>
+      jsonError(
+        c,
+        413,
+        'VALIDATION_ERROR',
+        'Nội dung gửi lên quá lớn (tối đa 100KB). Vui lòng rút gọn và thử lại.',
+      ),
+  });
+  api.use('*', async (c, next) => {
+    if (
+      c.req.method === 'POST' &&
+      (c.req.path === '/api/v1/data/import' || c.req.path === '/data/import')
+    ) {
+      await next();
+      return;
+    }
+    return globalBodyLimit(c, next);
+  });
   api.use('*', globalApiRateLimit);
   api.use('*', csrfOriginCheck);
   api.route('/', createHealthRoutes(db));
@@ -69,6 +77,7 @@ export function createApp(db: SolvaDb) {
   api.route('/', createFocusRoutes(db));
   api.route('/', createAnalyticsRoutes(db));
   api.route('/', createAiRoutes(db));
+  api.route('/', createDataRoutes(db));
 
   app.route('/api/v1', api);
 

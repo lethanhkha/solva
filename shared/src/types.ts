@@ -78,7 +78,8 @@ export interface SectionDto {
 }
 
 export type TaskPriority = 1 | 2 | 3 | 4;
-export type TaskViewType = 'inbox' | 'today' | 'upcoming' | 'completed' | 'project' | 'tag' | 'calendar';
+export type TaskViewType =
+  'inbox' | 'today' | 'upcoming' | 'completed' | 'project' | 'tag' | 'calendar';
 export type RecurrenceRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
 export interface TagSummaryDto {
@@ -253,4 +254,64 @@ export interface AnalyticsOverviewDto {
   dailySeries: AnalyticsDailyPointDto[];
   byProject: AnalyticsProjectStatDto[];
   byPriority: AnalyticsPriorityStatDto[];
+}
+
+export interface ExportProjectItemDto {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  isArchived: boolean;
+  position: number;
+}
+
+export interface ExportSectionItemDto {
+  id: string;
+  projectId: string;
+  name: string;
+  position: number;
+}
+
+export interface ExportTagItemDto {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ExportTaskItemDto {
+  id: string;
+  parentTaskId: string | null;
+  projectId: string | null;
+  sectionId: string | null;
+  title: string;
+  description: string;
+  dueDate: string | null;
+  recurrenceRule: RecurrenceRule | null;
+  recurrenceInterval: number;
+  priority: TaskPriority;
+  isCompleted: boolean;
+  completedAt: string | null;
+  position: number;
+  tagIds: string[];
+}
+
+export interface SolvaExportBundleDto {
+  version: 1;
+  exportedAt: string;
+  source: 'solva';
+  projects: ExportProjectItemDto[];
+  sections: ExportSectionItemDto[];
+  tags: ExportTagItemDto[];
+  tasks: ExportTaskItemDto[];
+}
+
+export interface DataImportResultDto {
+  projectsCreated: number;
+  projectsReused: number;
+  sectionsCreated: number;
+  sectionsReused: number;
+  tagsCreated: number;
+  tagsReused: number;
+  tasksCreated: number;
+  subtasksCreated: number;
 }
