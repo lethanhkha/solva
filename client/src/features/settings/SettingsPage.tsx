@@ -7,6 +7,7 @@ import {
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
+  Database,
   KeyRound,
   Laptop,
   ShieldCheck,
@@ -23,8 +24,9 @@ import { Input } from '../../components/ui/Input.js';
 import { getErrorMessage } from '../../lib/apiClient.js';
 import { cn } from '../../lib/cn.js';
 import { useAccountMutations, useAuth, useSessions } from '../auth/useAuth.js';
+import { DataPortabilityPanel } from './DataPortabilityPanel.js';
 
-type SettingsTab = 'profile' | 'security';
+type SettingsTab = 'profile' | 'security' | 'data';
 
 function parseUserAgent(ua: string): { label: string; isMobile: boolean } {
   const lower = ua.toLowerCase();
@@ -189,6 +191,7 @@ export function SettingsPage() {
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof User }> = [
     { id: 'profile', label: 'Hồ sơ', icon: User },
     { id: 'security', label: 'Bảo mật & Phiên đăng nhập', icon: ShieldCheck },
+    { id: 'data', label: 'Dữ liệu & Sao lưu', icon: Database },
   ];
 
   return (
@@ -521,6 +524,8 @@ export function SettingsPage() {
             </section>
           </div>
         )}
+
+        {activeTab === 'data' && <DataPortabilityPanel />}
       </div>
     </AppShell>
   );
